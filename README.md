@@ -26,6 +26,13 @@
 
 这是未签名 IPA，需要用已有的 Apple 签名方式重新签名后安装。默认 Bundle ID：`com.luolihao.watermarklab`。其他 App 的专用描述文件不能直接用于此 ID；重新签名工具需要生成匹配描述文件。此流程不创建 App Store 记录，不上传 TestFlight、不提交审核。
 
+## TestFlight 上传
+用户已创建“净帧”App Store Connect 记录，App ID 为 `6832294428`，Bundle ID 为 `com.luolihao.watermarklab`。
+
+手动运行工作流“上传净帧到 TestFlight”，会使用已验证可用的 Xcode 27.1 环境，检查 App 记录和构建号、校验模型、执行 iOS 回归、归档签名、验证并上传。版本为 `0.1.0`，构建号采用该工作流运行序号。签名材料通过 GitHub Secrets 提供，不进入源代码；专用 App Store 描述文件为 `WatermarkLab-AppStore`。
+
+此上传流程不提交 App Store 审核、不发布 App。GitHub 上传成功后 Apple 还需要处理构建；可安装状态应在 App Store Connect 的 TestFlight 页面确认。
+
 ## Mac 本地编译
 需要 Xcode 16 或更新版本、Python 3.11+、XcodeGen：
 
