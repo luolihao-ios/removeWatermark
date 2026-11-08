@@ -47,6 +47,7 @@ open ios/WatermarkLab.xcodeproj
 
 ## 本机可运行验证
 ```sh
+python -m pip install -r requirements-release.txt
 python -m unittest discover -s tests -v
 python scripts/download_model.py --verify-only
 python scripts/check_swift_syntax.py

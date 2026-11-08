@@ -21,7 +21,9 @@ jobs:
         with:
           python-version: "3.12"
       - name: 下载脚本回归测试
-        run: python3 -m unittest discover -s tests -v
+        run: |
+          python3 -m pip install -r requirements-release.txt
+          python3 -m unittest discover -s tests -v
       - uses: actions/cache@v4
         with:
           path: ios/WatermarkLab/Resources/LaMa.mlpackage
