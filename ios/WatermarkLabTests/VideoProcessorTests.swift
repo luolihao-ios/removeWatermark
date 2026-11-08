@@ -238,6 +238,20 @@ final class VideoProcessorTests: XCTestCase {
 
     func testNonzeroFirstTimestampIsPreserved() async throws {
         let source = try await fixture(firstTick: 6)
+        let sourceAsset = AVURLAsset(url: source)
+        let sourceTracks = try await sourceAsset.loadTracks(withMediaType: .video)
+        let sourceTrack = try XCTUnwrap(sourceTracks.first)
+        let sourceRange = try await sourceTrack.load(.timeRange)
+        let sourceReader = try AVAssetReader(asset: sourceAsset)
+        let sourceOutput = AVAssetReaderTrackOutput(track: sourceTrack, outputSettings: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
+        sourceReader.add(sourceOutput)
+        XCTAssertTrue(sourceReader.startReading())
+        var sourcePTS: [Double] = []
+        while let sample = sourceOutput.copyNextSampleBuffer() {
+            sourcePTS.append(CMSampleBufferGetPresentationTimeStamp(sample).seconds)
+        }
+        print("TIMESTAMP_DIAGNOSTIC sourceRange=\(sourceRange) sourcePTS=\(sourcePTS)")
         let result = try await VideoProcessor(factory: { _ in IdentityInpainter() }).process(
             request: VideoRequest(source: source, selection: CGRect(x: 0.1, y: 0.1, width: 0.2, height: 0.2)),
             log: Diagnostics(), progress: { _ in })
@@ -251,6 +265,7 @@ final class VideoProcessorTests: XCTestCase {
         reader.add(output)
         XCTAssertTrue(reader.startReading())
         let sample = try XCTUnwrap(output.copyNextSampleBuffer())
+        print("TIMESTAMP_DIAGNOSTIC outputFirstPTS=\(CMSampleBufferGetPresentationTimeStamp(sample).seconds)")
         XCTAssertEqual(CMSampleBufferGetPresentationTimeStamp(sample).seconds, 0.2, accuracy: 0.002)
     }
 

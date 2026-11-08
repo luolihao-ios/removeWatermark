@@ -176,6 +176,10 @@ final class VideoProcessor: @unchecked Sendable {
                     return (buffer, pts, Date().timeIntervalSince(inferenceStart))
                 }
                 guard let (buffer, pts, seconds) = frame else { break }
+                if frames == 0 {
+                    log.write("first_decoded_video_sample", ["pts": pts.seconds,
+                        "sessionStart": range.start.seconds, "sessionEnd": range.end.seconds])
+                }
                 try Task.checkCancellation()
                 if CMTimeCompare(pts, range.end) >= 0 { break }
                 if CMTimeCompare(pts, range.start) < 0 { continue }
