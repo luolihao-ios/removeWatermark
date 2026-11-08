@@ -1,0 +1,13 @@
+.DS_Store
+__pycache__/
+.venv/
+.tools/
+build/
+*.xcuserstate
+xcuserdata/
+ios/WatermarkLab.xcodeproj/
+ios/WatermarkLab/Resources/LaMa.mlpackage/
+models/model-description.mlmodel
+models/package-manifest.json
+*.ipa
+*.xcresult

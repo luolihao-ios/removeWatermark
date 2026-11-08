@@ -1,0 +1,87 @@
+name: iOS 离线视频验证版
+
+on:
+  workflow_dispatch:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 下载脚本回归测试
+        run: python3 -m unittest discover -s tests -v
+      - uses: actions/cache@v4
+        with:
+          path: ios/WatermarkLab/Resources/LaMa.mlpackage
+          key: lama-${{ hashFiles('models/lama.json') }}
+      - name: 下载并校验真实模型
+        run: python3 scripts/download_model.py
+      - name: 安装 XcodeGen 并生成工程
+        run: |
+          brew install xcodegen
+          xcodegen generate --spec ios/project.yml
+      - name: 选择模拟器
+        run: |
+          xcrun simctl list devices available -j > /tmp/simulators.json
+          python3 - <<'PY'
+          import json, os
+          devices = json.load(open('/tmp/simulators.json'))['devices']
+          phones = [(runtime, d) for runtime, group in devices.items() for d in group
+                    if 'iOS' in runtime and d.get('isAvailable') and 'iPhone' in d['name']]
+          if not phones:
+              raise SystemExit('未找到可用 iPhone 模拟器')
+          runtime, phone = sorted(phones, key=lambda item: (item[0], item[1]['name']))[-1]
+          with open(os.environ['GITHUB_ENV'], 'a') as output:
+              output.write(f"SIMULATOR_ID={phone['udid']}\n")
+          print(runtime, phone['name'], phone['udid'])
+          PY
+      - name: 模拟器测试（含真实模型推理）
+        run: |
+          set -o pipefail
+          xcodebuild test -project ios/WatermarkLab.xcodeproj -scheme WatermarkLab \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
+            -parallel-testing-enabled NO \
+            -resultBundlePath build/WatermarkLab.xcresult \
+            CODE_SIGNING_ALLOWED=NO | tee simulator-tests.log
+      - name: 构建真机 App
+        run: |
+          set -o pipefail
+          xcodebuild build -project ios/WatermarkLab.xcodeproj -scheme WatermarkLab \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath build/device \
+            CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER}" CODE_SIGNING_ALLOWED=NO | tee device-build.log
+      - name: 打包供重新签名的 IPA
+        run: |
+          mkdir -p build/ipa/Payload
+          cp -R build/device/Build/Products/Release-iphoneos/WatermarkLab.app build/ipa/Payload/
+          test -d build/ipa/Payload/WatermarkLab.app/LaMa.mlmodelc
+          cd build/ipa
+          zip -qry ../WatermarkLab-unsigned.ipa Payload
+      - name: 保存 IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: WatermarkLab-unsigned-ipa
+          path: build/WatermarkLab-unsigned.ipa
+          if-no-files-found: error
+      - name: 保存测试与编译报告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: WatermarkLab-verification
+          path: |
+            build/WatermarkLab.xcresult
+            simulator-tests.log
+            device-build.log
+          if-no-files-found: warn
