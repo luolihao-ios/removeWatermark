@@ -236,27 +236,8 @@ final class VideoProcessorTests: XCTestCase {
         XCTAssertTrue(events.contains("incomplete_output_removed"))
     }
 
-    func testNonzeroFirstTimestampIsPreserved() async throws {
-        let source = try await fixture(firstTick: 6)
-        let sourceAsset = AVURLAsset(url: source)
-        let sourceTracks = try await sourceAsset.loadTracks(withMediaType: .video)
-        let sourceTrack = try XCTUnwrap(sourceTracks.first)
-        let sourceRange = try await sourceTrack.load(.timeRange)
-        let sourceReader = try AVAssetReader(asset: sourceAsset)
-        let sourceOutput = AVAssetReaderTrackOutput(track: sourceTrack, outputSettings: [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
-        sourceReader.add(sourceOutput)
-        XCTAssertTrue(sourceReader.startReading())
-        var sourcePTS: [Double] = []
-        while let sample = sourceOutput.copyNextSampleBuffer() {
-            sourcePTS.append(CMSampleBufferGetPresentationTimeStamp(sample).seconds)
-        }
-        print("TIMESTAMP_DIAGNOSTIC sourceRange=\(sourceRange) sourcePTS=\(sourcePTS)")
-        let result = try await VideoProcessor(factory: { _ in IdentityInpainter() }).process(
-            request: VideoRequest(source: source, selection: CGRect(x: 0.1, y: 0.1, width: 0.2, height: 0.2)),
-            log: Diagnostics(), progress: { _ in })
-        temporary.append(result.url)
-        let asset = AVURLAsset(url: result.url)
+    private func decodedVideoTimestamps(_ url: URL) async throws -> [Double] {
+        let asset = AVURLAsset(url: url)
         let tracks = try await asset.loadTracks(withMediaType: .video)
         let track = try XCTUnwrap(tracks.first)
         let reader = try AVAssetReader(asset: asset)
@@ -264,9 +245,54 @@ final class VideoProcessorTests: XCTestCase {
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
         reader.add(output)
         XCTAssertTrue(reader.startReading())
-        let sample = try XCTUnwrap(output.copyNextSampleBuffer())
-        print("TIMESTAMP_DIAGNOSTIC outputFirstPTS=\(CMSampleBufferGetPresentationTimeStamp(sample).seconds)")
-        XCTAssertEqual(CMSampleBufferGetPresentationTimeStamp(sample).seconds, 0.2, accuracy: 0.002)
+        var timestamps: [Double] = []
+        while let sample = output.copyNextSampleBuffer() {
+            timestamps.append(CMSampleBufferGetPresentationTimeStamp(sample).seconds)
+        }
+        XCTAssertEqual(reader.status, .completed, reader.error?.localizedDescription ?? "")
+        return timestamps
+    }
+
+    func testDelayedContentPreservesAllDecodedTimestamps() async throws {
+        let source = try await fixture(firstTick: 6)
+        let sourcePTS = try await decodedVideoTimestamps(source)
+        // 编码器可在 0 秒补出一帧空画面；输入提交的 0.2 秒不一定是文件解码首帧。
+        // 保留源片实际时间轴，而不是错误地要求处理器删除这帧空画面。
+        XCTAssertGreaterThanOrEqual(sourcePTS.count, 10)
+        for tick in [6, 9, 13, 16, 20, 23, 27, 30, 34, 37] {
+            XCTAssertTrue(sourcePTS.contains { abs($0 - Double(tick) / 30) <= 0.002 },
+                          "测试源片必须包含实际提交的非零时间戳")
+        }
+        let result = try await VideoProcessor(factory: { _ in IdentityInpainter() }).process(
+            request: VideoRequest(source: source, selection: CGRect(x: 0.1, y: 0.1, width: 0.2, height: 0.2)),
+            log: Diagnostics(), progress: { _ in })
+        temporary.append(result.url)
+        let outputPTS = try await decodedVideoTimestamps(result.url)
+        print("TIMESTAMP_DIAGNOSTIC sourcePTS=\(sourcePTS) outputPTS=\(outputPTS)")
+        XCTAssertEqual(outputPTS.count, sourcePTS.count, "不可丢帧或添加额外帧")
+        XCTAssertEqual(result.frames, sourcePTS.count)
+        for (actual, expected) in zip(outputPTS, sourcePTS) {
+            XCTAssertEqual(actual, expected, accuracy: 0.002, "每帧实际时间戳必须保留")
+        }
+    }
+
+    func testNonzeroPreviewStartRebasesEveryTimestampBySessionStart() async throws {
+        let source = try await fixture(firstTick: 6)
+        let sourcePTS = try await decodedVideoTimestamps(source)
+        let start = 0.2
+        let expectedPTS = sourcePTS.filter { $0 >= start }.map { $0 - start }
+        XCTAssertEqual(expectedPTS.count, 10)
+        let result = try await VideoProcessor(factory: { _ in IdentityInpainter() }).process(
+            request: VideoRequest(source: source, selection: CGRect(x: 0.1, y: 0.1, width: 0.2, height: 0.2),
+                                  startSeconds: start), log: Diagnostics(), progress: { _ in })
+        temporary.append(result.url)
+        let outputPTS = try await decodedVideoTimestamps(result.url)
+        XCTAssertEqual(outputPTS.count, expectedPTS.count)
+        XCTAssertEqual(result.frames, expectedPTS.count)
+        for (actual, expected) in zip(outputPTS, expectedPTS) {
+            XCTAssertEqual(actual, expected, accuracy: 0.002,
+                          "片段时间轴必须减去请求的起始时间，不能按首帧随意重置")
+        }
     }
 
     func testReaderRequestsSDRConversionBeforeEightBitQuantization() {
