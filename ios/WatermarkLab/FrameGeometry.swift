@@ -43,4 +43,102 @@ enum FrameGeometry {
         let extent = CGRect(origin: .zero, size: naturalSize).applying(ci)
         return ci.concatenating(CGAffineTransform(translationX: -extent.minX, y: -extent.minY))
     }
+
+    /// 将归一化矩形安全钳制到 [0, 1] 范围内，避免拖拽或浮点误差越界。
+    static func clampNormalized(_ rect: CGRect, minSize: CGFloat = 0.01) -> CGRect {
+        let minX = min(1, max(0, rect.minX))
+        let minY = min(1, max(0, rect.minY))
+        let maxX = min(1, max(0, rect.maxX))
+        let maxY = min(1, max(0, rect.maxY))
+        var width = max(0, maxX - minX)
+        var height = max(0, maxY - minY)
+        var x = minX
+        var y = minY
+        if minSize > 0 {
+            let targetW = min(1, max(minSize, width))
+            let targetH = min(1, max(minSize, height))
+            if x + targetW > 1 { x = max(0, 1 - targetW) }
+            if y + targetH > 1 { y = max(0, 1 - targetH) }
+            width = targetW
+            height = targetH
+        }
+        return CGRect(x: x, y: y, width: width, height: height)
+    }
+
+    static func adaptiveMaskExpansion(frameSize: CGSize) -> CGFloat {
+        let shortSide = min(frameSize.width, frameSize.height)
+        return max(2, min(10, round(shortSide / 360)))
+    }
+
+    static func adaptiveFeatherRadius(frameSize: CGSize, strength: Double) -> CGFloat {
+        let shortSide = min(frameSize.width, frameSize.height)
+        let base = max(1.0, min(6.0, shortSide / 720.0))
+        return CGFloat(max(0, min(2.0, strength))) * base
+    }
+
+    /// 相近区域合并到同一次上下文推理，远距离区域拆开以保留高局部分辨率。
+    static func mergedClusterIndices(for rects: [CGRect], size: CGSize) -> [[Int]] {
+        guard rects.count > 1 else { return rects.isEmpty ? [] : [[0]] }
+        let shortSide = max(1, min(size.width, size.height))
+        var clusters: [[Int]] = rects.indices.map { [$0] }
+        var changed = true
+        while changed {
+            changed = false
+            outer: for i in 0..<clusters.count {
+                for j in (i + 1)..<clusters.count {
+                    let unionA = clusters[i].map { rects[$0] }.reduce(CGRect.null, CGRect.union)
+                    let unionB = clusters[j].map { rects[$0] }.reduce(CGRect.null, CGRect.union)
+                    let combined = unionA.union(unionB)
+                    let side = max(combined.width, combined.height) * 2.5
+                    let overlaps = unionA.insetBy(dx: -24, dy: -24).intersects(unionB.insetBy(dx: -24, dy: -24))
+                    let compactEnough = side <= shortSide * 0.9 && combined.width * combined.height <= (unionA.width * unionA.height + unionB.width * unionB.height) * 3.5
+                    if overlaps || compactEnough {
+                        clusters[i].append(contentsOf: clusters[j])
+                        clusters.remove(at: j)
+                        changed = true
+                        break outer
+                    }
+                }
+            }
+        }
+        return clusters
+    }
+
+    /// 超宽/超高水印（如整行横幅字幕）会触发边缘拉伸并稀释 800×800 分辨率，拆分为重叠分块推理。
+    static func tileContextRects(for mask: CGRect, size: CGSize) -> [(mask: CGRect, crop: CGRect)] {
+        let shortSide = max(64, min(size.width, size.height))
+        if mask.width > mask.height * 1.8 && mask.width * 2.5 > shortSide * 1.15 {
+            let tileWidth = max(mask.height * 1.8, shortSide * 0.42)
+            let overlap = max(16, mask.height * 0.5)
+            let step = max(24, tileWidth - overlap)
+            var tiles: [(mask: CGRect, crop: CGRect)] = []
+            var cursor = mask.minX
+            while cursor < mask.maxX {
+                let end = min(mask.maxX, cursor + tileWidth)
+                let start = max(mask.minX, end - tileWidth)
+                let subMask = CGRect(x: start, y: mask.minY, width: end - start, height: mask.height)
+                tiles.append((subMask, contextRect(for: subMask, size: size)))
+                if end >= mask.maxX { break }
+                cursor += step
+            }
+            return tiles
+        }
+        if mask.height > mask.width * 1.8 && mask.height * 2.5 > shortSide * 1.15 {
+            let tileHeight = max(mask.width * 1.8, shortSide * 0.42)
+            let overlap = max(16, mask.width * 0.5)
+            let step = max(24, tileHeight - overlap)
+            var tiles: [(mask: CGRect, crop: CGRect)] = []
+            var cursor = mask.minY
+            while cursor < mask.maxY {
+                let end = min(mask.maxY, cursor + tileHeight)
+                let start = max(mask.minY, end - tileHeight)
+                let subMask = CGRect(x: mask.minX, y: start, width: mask.width, height: end - start)
+                tiles.append((subMask, contextRect(for: subMask, size: size)))
+                if end >= mask.maxY { break }
+                cursor += step
+            }
+            return tiles
+        }
+        return [(mask, contextRect(for: mask, size: size))]
+    }
 }

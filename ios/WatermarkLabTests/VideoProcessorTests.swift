@@ -342,8 +342,87 @@ final class VideoProcessorTests: XCTestCase {
         XCTAssertEqual(image.width, 160)
         XCTAssertEqual(image.height, 96)
     }
+
+    func testTimeRangedRegionsSkipInactiveFrames() async throws {
+        let source = try await fixture()
+        let spy = CountingInpainter()
+        let regions = [
+            WatermarkRegion(rect: CGRect(x: 0.1, y: 0.1, width: 0.2, height: 0.2), startTime: 0.3, endTime: 0.65)
+        ]
+        let result = try await VideoProcessor(factory: { _ in spy }).process(
+            request: VideoRequest(source: source, regions: regions),
+            log: Diagnostics(), progress: { _ in }
+        )
+        temporary.append(result.url)
+        XCTAssertEqual(result.frames, 10)
+        XCTAssertGreaterThan(spy.calls, 0)
+        XCTAssertLessThan(spy.calls, 10, "不在选区生效时间段内的帧应跳过 AI 推理")
+    }
+
+    func testFloatingPointBoundarySelectionIsAccepted() async throws {
+        let source = try await fixture()
+        let rect = CGRect(x: 0.8, y: 0.8, width: 0.2000000000000001, height: 0.2000000000000001)
+        let result = try await VideoProcessor(factory: { _ in IdentityInpainter() }).process(
+            request: VideoRequest(source: source, selection: rect, durationLimit: 0.25),
+            log: Diagnostics(), progress: { _ in }
+        )
+        temporary.append(result.url)
+        XCTAssertGreaterThan(result.frames, 0)
+    }
+
+    func testMultichannelAudioIsDownmixedToStereoAAC() async throws {
+        let videoURL = try await fixture()
+        let audioURL = file("caf")
+        let layout = try XCTUnwrap(AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_MPEG_5_1_A))
+        let format = AVAudioFormat(standardFormatWithSampleRate: 44100, channelLayout: layout)
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 44100))
+        buffer.frameLength = 44100
+        for ch in 0..<6 {
+            let data = try XCTUnwrap(buffer.floatChannelData?[ch])
+            for i in 0..<44100 { data[i] = Float(sin(Double(i) * 2 * .pi * 440 / 44100) * 0.1) }
+        }
+        do {
+            let file = try AVAudioFile(forWriting: audioURL, settings: format.settings)
+            try file.write(from: buffer)
+        }
+        let video = AVURLAsset(url: videoURL)
+        let audio = AVURLAsset(url: audioURL)
+        let duration = try await video.load(.duration)
+        let composition = AVMutableComposition()
+        let vTrack = try XCTUnwrap(composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid))
+        let aTrack = try XCTUnwrap(composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid))
+        try vTrack.insertTimeRange(CMTimeRange(start: .zero, duration: duration),
+                                  of: XCTUnwrap(try await video.loadTracks(withMediaType: .video).first), at: .zero)
+        try aTrack.insertTimeRange(CMTimeRange(start: .zero, duration: duration),
+                                  of: XCTUnwrap(try await audio.loadTracks(withMediaType: .audio).first), at: .zero)
+        let source = file()
+        let export = try XCTUnwrap(AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetHighestQuality))
+        export.outputURL = source
+        export.outputFileType = .mp4
+        await export.export()
+        XCTAssertEqual(export.status, .completed, export.error?.localizedDescription ?? "")
+
+        let result = try await VideoProcessor(factory: { _ in IdentityInpainter() }).process(
+            request: VideoRequest(source: source, selection: CGRect(x: 0.1, y: 0.1, width: 0.2, height: 0.2), durationLimit: 0.4),
+            log: Diagnostics(), progress: { _ in }
+        )
+        temporary.append(result.url)
+        let outAsset = AVURLAsset(url: result.url)
+        let outAudio = try XCTUnwrap(try await outAsset.loadTracks(withMediaType: .audio).first)
+        let outFormat = try XCTUnwrap(try await outAudio.load(.formatDescriptions).first)
+        let asbd = try XCTUnwrap(CMAudioFormatDescriptionGetStreamBasicDescription(outFormat))
+        XCTAssertEqual(asbd.pointee.mChannelsPerFrame, 2)
+    }
 }
 
 private final class IdentityInpainter: FrameInpainter {
     func repair(_ frame: CIImage, selection: CGRect, size: CGSize) throws -> CIImage { frame }
+}
+
+private final class CountingInpainter: FrameInpainter {
+    var calls = 0
+    func repair(_ frame: CIImage, selection: CGRect, size: CGSize) throws -> CIImage {
+        calls += 1
+        return frame
+    }
 }

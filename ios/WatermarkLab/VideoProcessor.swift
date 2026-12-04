@@ -4,16 +4,41 @@ import AudioToolbox
 
 struct VideoRequest: Sendable {
     let source: URL
-    let selection: CGRect
+    let regions: [WatermarkRegion]
     var startSeconds: Double = 0
     var durationLimit: Double? = nil
+    var options: RepairOptions = RepairOptions()
+
+    init(source: URL, regions: [WatermarkRegion], startSeconds: Double = 0,
+         durationLimit: Double? = nil, options: RepairOptions = RepairOptions()) {
+        self.source = source
+        self.regions = regions
+        self.startSeconds = startSeconds
+        self.durationLimit = durationLimit
+        self.options = options
+    }
+
+    init(source: URL, selection: CGRect, startSeconds: Double = 0,
+         durationLimit: Double? = nil, options: RepairOptions = RepairOptions()) {
+        self.source = source
+        self.regions = [WatermarkRegion(rect: selection)]
+        self.startSeconds = startSeconds
+        self.durationLimit = durationLimit
+        self.options = options
+    }
+
+    var selection: CGRect { regions.first?.rect ?? .zero }
 }
 
 struct ProcessingProgress: Sendable {
     let fraction: Double
     let frames: Int
+    let estimatedTotalFrames: Int
     let elapsed: Double
+    let estimatedRemainingSeconds: Double?
     let meanInferenceMS: Double
+    let thermalState: ProcessInfo.ThermalState
+    let skippedOrReusedFrames: Int
 }
 
 struct VideoResult: Sendable {
@@ -25,6 +50,8 @@ struct VideoResult: Sendable {
     let clipDuration: Double
     let width: Int
     let height: Int
+    let fileSizeBytes: Int64
+    let codec: ExportCodec
 }
 
 final class VideoProcessor: @unchecked Sendable {
@@ -47,11 +74,11 @@ final class VideoProcessor: @unchecked Sendable {
     func process(request: VideoRequest, log: Diagnostics,
                  progress: @escaping @Sendable (ProcessingProgress) async -> Void) async throws -> VideoResult {
         try Task.checkCancellation()
-        guard request.startSeconds.isFinite, request.startSeconds >= 0,
-              request.selection.width > 0, request.selection.height > 0,
-              CGRect(x: 0, y: 0, width: 1, height: 1).contains(request.selection) else {
-            throw RepairError.message("水印范围或起始时间无效，请重新框选。")
+        guard request.startSeconds.isFinite, request.startSeconds >= 0 else {
+            throw RepairError.message("起始时间无效，请重新选择预览位置。")
         }
+        let normalizedRegions = try Self.validatedRegions(request.regions)
+
         let started = Date()
         let asset = AVURLAsset(url: request.source)
         guard let track = try await asset.loadTracks(withMediaType: .video).first else {
@@ -67,9 +94,12 @@ final class VideoProcessor: @unchecked Sendable {
                                 duration: CMTime(seconds: clipDuration, preferredTimescale: 60000))
         let natural = try await track.load(.naturalSize)
         let preferred = try await track.load(.preferredTransform)
+        let nominalFPS = Double(try await track.load(.nominalFrameRate))
+        let estimatedTotalFrames = max(1, Int(round(clipDuration * (nominalFPS > 1 ? nominalFPS : 30))))
+
         let transform = FrameGeometry.uprightTransform(naturalSize: natural, preferred: preferred)
         let display = CGRect(origin: .zero, size: natural).applying(transform).size
-        // H.264 要求偶数尺寸，罕见的奇数尺寸补足到最近偶数像素。
+        // H.264 / HEVC 要求偶数尺寸，罕见的奇数尺寸补足到最近偶数像素。
         let width = Int(ceil(abs(display.width) / 2)) * 2
         let height = Int(ceil(abs(display.height) / 2)) * 2
         guard width > 0, height > 0, width <= 4096, height <= 4096 else {
@@ -79,6 +109,7 @@ final class VideoProcessor: @unchecked Sendable {
         let context = CIContext(options: [.cacheIntermediates: false])
         log.write("model_loading")
         let inpainter = try factory(context)
+        inpainter.resetTemporalState()
         try Task.checkCancellation()
         log.write("model_ready", ["initializationSeconds": Date().timeIntervalSince(started)])
 
@@ -103,15 +134,12 @@ final class VideoProcessor: @unchecked Sendable {
                 log.write("incomplete_output_removed")
             }
         }
-        let settings: [String: Any] = [
-            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
-            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: min(40_000_000, max(2_000_000, width * height * 6))],
-            AVVideoColorPropertiesKey: [AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
-                AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
-                AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2]
-        ]
+
+        let (selectedCodec, settings) = Self.videoWriterSettings(
+            width: width, height: height, options: request.options, writer: writer
+        )
         guard writer.canApply(outputSettings: settings, forMediaType: .video) else {
-            throw RepairError.message("设备不支持此视频尺寸的 H.264 编码。")
+            throw RepairError.message("设备不支持此视频尺寸的视频编码。")
         }
         let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
         videoInput.expectsMediaDataInRealTime = false
@@ -122,7 +150,7 @@ final class VideoProcessor: @unchecked Sendable {
                 kCVPixelBufferWidthKey as String: width, kCVPixelBufferHeightKey as String: height,
                 kCVPixelBufferIOSurfacePropertiesKey as String: [:]])
 
-        let audio = try await prepareAudio(asset: asset, writer: writer, range: range)
+        let audio = try await prepareAudio(asset: asset, writer: writer, range: range, log: log)
         defer { audio?.reader.cancelReading() }
         guard writer.startWriting() else { throw writer.error ?? RepairError.message("视频写入启动失败。") }
         writer.startSession(atSourceTime: range.start)
@@ -130,36 +158,51 @@ final class VideoProcessor: @unchecked Sendable {
         if let audio, !audio.reader.startReading() {
             throw audio.reader.error ?? RepairError.message("音频读取启动失败。")
         }
-        log.write("processing", ["width": width, "height": height, "start": request.startSeconds,
+        log.write("processing", [
+            "width": width, "height": height, "start": request.startSeconds,
             "duration": clipDuration, "audio": audio != nil,
-            "selection": [request.selection.minX, request.selection.minY, request.selection.width, request.selection.height],
-            "mode": "LaMa逐帧局部修复；SDR H264"])
+            "regionsCount": normalizedRegions.count,
+            "codec": selectedCodec.rawValue,
+            "quality": request.options.quality.rawValue,
+            "temporalStabilization": request.options.temporalStabilization,
+            "featherStrength": request.options.featherStrength,
+            "mode": "LaMa逐帧局部修复；SDR \(selectedCodec.shortTitle)"
+        ])
 
         // 音频与视频并行推进，避免写入器因等待另一轨道而阻塞。
         let audioTask = Task {
             do { try await Self.pumpAudio(audio, writer: writer, end: range.end) }
             catch {
-                // 立即唤醒可能在等待写入器的另一轨道。
                 writer.cancelWriting()
                 throw error
             }
         }
         defer { audioTask.cancel() }
         var frames = 0
+        var reusedOrSkippedFrames = 0
         var inferenceSeconds = 0.0
         var lastPTS: CMTime?
+        let outputColorSpace = CGColorSpace(name: CGColorSpace.itur_709)
         do {
             while true {
                 try Task.checkCancellation()
                 try await Self.waitUntilReady(videoInput, writer: writer)
-                let frame: (CVPixelBuffer, CMTime, Double)? = try autoreleasepool {
-                    guard let sample = videoOutput.copyNextSampleBuffer() else { return nil }
+                enum FrameStep {
+                    case eof
+                    case skipBeforeStart
+                    case skipDuplicatePTS(Double)
+                    case encoded(CVPixelBuffer, CMTime, Double, Bool)
+                }
+                let step: FrameStep = try autoreleasepool {
+                    guard let sample = videoOutput.copyNextSampleBuffer() else { return .eof }
                     let pts = CMSampleBufferGetPresentationTimeStamp(sample)
+                    if CMTimeCompare(pts, range.end) >= 0 { return .eof }
+                    if CMTimeCompare(pts, range.start) < 0 { return .skipBeforeStart }
+                    if let lastPTS, CMTimeCompare(pts, lastPTS) <= 0 {
+                        return .skipDuplicatePTS(pts.seconds)
+                    }
                     guard let inputBuffer = CMSampleBufferGetImageBuffer(sample) else {
                         throw RepairError.message("无法解码视频帧。")
-                    }
-                    if let lastPTS, CMTimeCompare(pts, lastPTS) <= 0 {
-                        throw RepairError.message("视频时间戳不递增，无法安全导出。")
                     }
                     guard let pool = adaptor.pixelBufferPool else {
                         throw RepairError.message("视频编码缓冲区尚未就绪。")
@@ -170,36 +213,63 @@ final class VideoProcessor: @unchecked Sendable {
                     let frame = CIImage(cvPixelBuffer: inputBuffer).transformed(by: transform)
                         .clampedToExtent().cropped(to: CGRect(origin: .zero, size: size))
                     let inferenceStart = Date()
-                    let repaired = try inpainter.repair(frame, selection: request.selection, size: size)
-                    context.render(repaired, to: buffer, bounds: CGRect(origin: .zero, size: size),
-                                   colorSpace: CGColorSpace(name: CGColorSpace.itur_709))
-                    return (buffer, pts, Date().timeIntervalSince(inferenceStart))
+                    let repairedResult = try inpainter.repair(
+                        frame,
+                        regions: normalizedRegions,
+                        size: size,
+                        options: request.options,
+                        frameTime: pts.seconds
+                    )
+                    context.render(repairedResult.image, to: buffer, bounds: CGRect(origin: .zero, size: size),
+                                   colorSpace: outputColorSpace)
+                    return .encoded(buffer, pts, Date().timeIntervalSince(inferenceStart), repairedResult.reusedStatic)
                 }
-                guard let (buffer, pts, seconds) = frame else { break }
-                if frames == 0 {
-                    log.write("first_decoded_video_sample", ["pts": pts.seconds,
-                        "sessionStart": range.start.seconds, "sessionEnd": range.end.seconds])
+                var reachedEOF = false
+                switch step {
+                case .eof:
+                    reachedEOF = true
+                case .skipBeforeStart:
+                    continue
+                case .skipDuplicatePTS(let ptsSeconds):
+                    log.write("duplicate_pts_skipped", ["pts": ptsSeconds])
+                    continue
+                case .encoded(let buffer, let pts, let seconds, let reusedStatic):
+                    if frames == 0 {
+                        log.write("first_decoded_video_sample", ["pts": pts.seconds,
+                            "sessionStart": range.start.seconds, "sessionEnd": range.end.seconds])
+                    }
+                    try Task.checkCancellation()
+                    guard adaptor.append(buffer, withPresentationTime: pts) else {
+                        throw writer.error ?? RepairError.message("视频帧写入失败。")
+                    }
+                    frames += 1
+                    if reusedStatic { reusedOrSkippedFrames += 1 }
+                    lastPTS = pts
+                    inferenceSeconds += seconds
+                    let elapsed = Date().timeIntervalSince(started)
+                    let thermalState = ProcessInfo.processInfo.thermalState
+                    if frames == 1 || frames % 5 == 0 {
+                        let fraction = max(0, min(0.99, (pts.seconds - request.startSeconds) / clipDuration))
+                        let eta: Double? = fraction > 0.03 ? max(0, elapsed * (1 - fraction) / fraction) : nil
+                        await progress(ProcessingProgress(
+                            fraction: fraction,
+                            frames: frames,
+                            estimatedTotalFrames: max(frames, estimatedTotalFrames),
+                            elapsed: elapsed,
+                            estimatedRemainingSeconds: eta,
+                            meanInferenceMS: inferenceSeconds * 1000 / Double(frames),
+                            thermalState: thermalState,
+                            skippedOrReusedFrames: reusedOrSkippedFrames
+                        ))
+                    }
+                    if frames == 1 || frames % 30 == 0 {
+                        log.write("frames", ["count": frames, "sourcePTS": pts.seconds, "elapsedSeconds": elapsed,
+                            "meanInferenceMS": inferenceSeconds * 1000 / Double(frames),
+                            "reusedStaticFrames": reusedOrSkippedFrames,
+                            "thermalState": thermalState.rawValue])
+                    }
                 }
-                try Task.checkCancellation()
-                if CMTimeCompare(pts, range.end) >= 0 { break }
-                if CMTimeCompare(pts, range.start) < 0 { continue }
-                guard adaptor.append(buffer, withPresentationTime: pts) else {
-                    throw writer.error ?? RepairError.message("视频帧写入失败。")
-                }
-                frames += 1
-                lastPTS = pts
-                inferenceSeconds += seconds
-                let elapsed = Date().timeIntervalSince(started)
-                if frames == 1 || frames % 5 == 0 {
-                    let fraction = max(0, min(0.99, (pts.seconds - request.startSeconds) / clipDuration))
-                    await progress(ProcessingProgress(fraction: fraction, frames: frames, elapsed: elapsed,
-                                                      meanInferenceMS: inferenceSeconds * 1000 / Double(frames)))
-                }
-                if frames == 1 || frames % 30 == 0 {
-                    log.write("frames", ["count": frames, "sourcePTS": pts.seconds, "elapsedSeconds": elapsed,
-                        "meanInferenceMS": inferenceSeconds * 1000 / Double(frames),
-                        "thermalState": ProcessInfo.processInfo.thermalState.rawValue])
-                }
+                if reachedEOF { break }
             }
             guard reader.status != .failed else { throw reader.error ?? RepairError.message("视频解码中断。") }
             guard frames > 0 else { throw RepairError.message("所选片段没有可处理的视频帧。") }
@@ -210,13 +280,28 @@ final class VideoProcessor: @unchecked Sendable {
             await writer.finishWriting()
             try Task.checkCancellation()
             guard writer.status == .completed else { throw writer.error ?? RepairError.message("视频未能完整保存。") }
-            let result = VideoResult(url: outputURL, frames: frames,
+            let fileSizeBytes = Int64((try? outputURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+            let result = VideoResult(
+                url: outputURL,
+                frames: frames,
                 processingSeconds: Date().timeIntervalSince(started),
-                meanInferenceMS: inferenceSeconds * 1000 / Double(frames), clipStart: request.startSeconds,
-                clipDuration: clipDuration, width: width, height: height)
+                meanInferenceMS: inferenceSeconds * 1000 / Double(frames),
+                clipStart: request.startSeconds,
+                clipDuration: clipDuration,
+                width: width,
+                height: height,
+                fileSizeBytes: fileSizeBytes,
+                codec: selectedCodec
+            )
             succeeded = true
-            log.write("completed", ["frames": frames, "processingSeconds": result.processingSeconds,
-                "meanInferenceMS": result.meanInferenceMS, "output": outputURL.lastPathComponent])
+            log.write("completed", [
+                "frames": frames,
+                "processingSeconds": result.processingSeconds,
+                "meanInferenceMS": result.meanInferenceMS,
+                "reusedStaticFrames": reusedOrSkippedFrames,
+                "fileSizeBytes": fileSizeBytes,
+                "output": outputURL.lastPathComponent
+            ])
             return result
         } catch {
             audioTask.cancel()
@@ -227,36 +312,100 @@ final class VideoProcessor: @unchecked Sendable {
         }
     }
 
+    private static func validatedRegions(_ regions: [WatermarkRegion]) throws -> [WatermarkRegion] {
+        guard !regions.isEmpty else {
+            throw RepairError.message("请先框选至少一处水印区域。")
+        }
+        var result: [WatermarkRegion] = []
+        for var region in regions {
+            let r = region.rect
+            guard r.minX >= -0.01, r.minY >= -0.01, r.maxX <= 1.01, r.maxY <= 1.01 else {
+                throw RepairError.message("水印范围超出画面边界，请重新框选。")
+            }
+            region.rect = FrameGeometry.clampNormalized(r, minSize: 0)
+            if region.isValid {
+                result.append(region)
+            }
+        }
+        guard !result.isEmpty else {
+            throw RepairError.message("水印选区过小，请放大框选范围。")
+        }
+        return result
+    }
+
+    private static func videoWriterSettings(width: Int, height: Int, options: RepairOptions,
+                                            writer: AVAssetWriter) -> (ExportCodec, [String: Any]) {
+        func build(codec: ExportCodec) -> [String: Any] {
+            let baseBitrate = Double(min(40_000_000, max(2_000_000, width * height * 6)))
+            let codecFactor = codec == .hevc ? 0.72 : 1.0
+            let bitrate = Int(baseBitrate * codecFactor * options.quality.bitrateMultiplier)
+            return [
+                AVVideoCodecKey: codec == .hevc ? AVVideoCodecType.hevc : AVVideoCodecType.h264,
+                AVVideoWidthKey: width,
+                AVVideoHeightKey: height,
+                AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: bitrate],
+                AVVideoColorPropertiesKey: [
+                    AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
+                    AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
+                    AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2
+                ]
+            ]
+        }
+        let primary = build(codec: options.codec)
+        if options.codec == .hevc && !writer.canApply(outputSettings: primary, forMediaType: .video) {
+            return (.h264, build(codec: .h264))
+        }
+        return (options.codec, primary)
+    }
+
     private struct AudioPipeline {
         let reader: AVAssetReader
         let output: AVAssetReaderTrackOutput
         let input: AVAssetWriterInput
     }
 
-    private func prepareAudio(asset: AVAsset, writer: AVAssetWriter, range: CMTimeRange) async throws -> AudioPipeline? {
+    private func prepareAudio(asset: AVAsset, writer: AVAssetWriter, range: CMTimeRange,
+                              log: Diagnostics) async throws -> AudioPipeline? {
         guard let track = try await asset.loadTracks(withMediaType: .audio).first else { return nil }
         let formats = try await track.load(.formatDescriptions)
         guard let format = formats.first,
               let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(format) else {
             throw RepairError.message("无法识别原视频的音频格式。")
         }
-        let channels = Int(asbd.pointee.mChannelsPerFrame)
-        guard channels == 1 || channels == 2 else {
-            throw RepairError.message("验证版暂支持单声道和立体声音轨，请先转换多声道视频。")
+        let sourceChannels = Int(asbd.pointee.mChannelsPerFrame)
+        guard sourceChannels >= 1 else {
+            throw RepairError.message("原视频音频声道信息无效。")
         }
+        let targetChannels = sourceChannels > 2 ? 2 : sourceChannels
         let sampleRate = asbd.pointee.mSampleRate
         let reader = try AVAssetReader(asset: asset)
         reader.timeRange = range
-        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
-            AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 16,
-            AVLinearPCMIsFloatKey: false, AVLinearPCMIsNonInterleaved: false,
+
+        var readerOutputSettings: [String: Any] = [
+            AVFormatIDKey: kAudioFormatLinearPCM,
+            AVLinearPCMBitDepthKey: 16,
+            AVLinearPCMIsFloatKey: false,
+            AVLinearPCMIsNonInterleaved: false,
             AVLinearPCMIsBigEndianKey: false
-        ])
+        ]
+        if sourceChannels > 2 {
+            var layout = AudioChannelLayout()
+            layout.mChannelLayoutTag = kAudioChannelLayoutTag_Stereo
+            readerOutputSettings[AVNumberOfChannelsKey] = 2
+            readerOutputSettings[AVChannelLayoutKey] = withUnsafeBytes(of: layout) { Data($0) }
+            log.write("audio_downmix", ["sourceChannels": sourceChannels, "targetChannels": 2])
+        }
+
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: readerOutputSettings)
         output.alwaysCopiesSampleData = false
         guard reader.canAdd(output) else { throw RepairError.message("无法解码原视频的音轨。") }
         reader.add(output)
-        let settings: [String: Any] = [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: sampleRate,
-                                     AVNumberOfChannelsKey: channels, AVEncoderBitRateKey: channels == 1 ? 96000 : 192000]
+        let settings: [String: Any] = [
+            AVFormatIDKey: kAudioFormatMPEG4AAC,
+            AVSampleRateKey: sampleRate,
+            AVNumberOfChannelsKey: targetChannels,
+            AVEncoderBitRateKey: targetChannels == 1 ? 96000 : 192000
+        ]
         guard writer.canApply(outputSettings: settings, forMediaType: .audio) else {
             throw RepairError.message("无法编码原视频的音频格式。")
         }
