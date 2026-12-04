@@ -87,6 +87,8 @@ targets:
       base:
         MACOSX_DEPLOYMENT_TARGET: "14.0"
         PRODUCT_BUNDLE_IDENTIFIER: com.luolihao.watermarklab.mac.tests
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/WatermarkLab.app/Contents/MacOS/WatermarkLab"
+        BUNDLE_LOADER: "$(TEST_HOST)"
 schemes:
   WatermarkLab:
     build:

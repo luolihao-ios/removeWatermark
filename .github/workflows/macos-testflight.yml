@@ -117,7 +117,8 @@ jobs:
           mkdir -p build
           xcodebuild test -project ios/WatermarkLab.xcodeproj -scheme WatermarkLabMac \
             -destination 'platform=macOS' -parallel-testing-enabled NO \
-            -resultBundlePath build/MacTests.xcresult CODE_SIGNING_ALLOWED=NO | tee build/macos-tests.log
+            -resultBundlePath build/MacTests.xcresult \
+            CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO CODE_SIGN_ENTITLEMENTS="" | tee build/macos-tests.log
       - name: 构建未签名 macOS App（仅测试模式）
         if: ${{ !inputs.upload_to_testflight }}
         run: |
@@ -125,7 +126,8 @@ jobs:
           xcodebuild build -project ios/WatermarkLab.xcodeproj -scheme WatermarkLabMac \
             -configuration Release -destination 'platform=macOS' \
             -derivedDataPath build/mac-release \
-            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" CODE_SIGNING_ALLOWED=NO | tee build/macos-build.log
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO CODE_SIGN_ENTITLEMENTS="" | tee build/macos-build.log
           test -d build/mac-release/Build/Products/Release/WatermarkLab.app/Contents/Resources/LaMa.mlmodelc
           mkdir -p build/mac-unsigned
           ditto -c -k --keepParent build/mac-release/Build/Products/Release/WatermarkLab.app build/mac-unsigned/WatermarkLab-macOS-unsigned.zip
