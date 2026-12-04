@@ -1,4 +1,4 @@
-name: 上传净帧到 TestFlight
+name: 编译并签名净帧 IPA
 
 on:
   workflow_dispatch:
@@ -7,11 +7,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: watermarklab-testflight
+  group: watermarklab-signed-ipa
   cancel-in-progress: false
 
 jobs:
-  upload:
+  build:
     runs-on: xcode-27
     timeout-minutes: 60
     env:
@@ -24,35 +24,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: 检查版本和上传目标
-        env:
-          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
-          ASC_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_API_KEY_BASE64 }}
+      - name: 检查环境与 Python 回归测试
         run: |
           set -euo pipefail
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
           python3 -m pip install -r requirements-release.txt
           python3 -m unittest discover -s tests -v
-          python3 - <<'PY'
-          import base64, json, os, time, urllib.request
-          import jwt
-          now = int(time.time())
-          token = jwt.encode({'iss': os.environ['ASC_ISSUER_ID'], 'iat': now, 'exp': now+600,
-                              'aud': 'appstoreconnect-v1'}, base64.b64decode(os.environ['ASC_KEY_BASE64']),
-                             algorithm='ES256', headers={'kid': os.environ['ASC_KEY_ID'], 'typ': 'JWT'})
-          def read(path):
-              request = urllib.request.Request('https://api.appstoreconnect.apple.com/v1/' + path,
-                                               headers={'Authorization': 'Bearer ' + token})
-              with urllib.request.urlopen(request, timeout=45) as response:
-                  return json.load(response)['data']
-          apps = read('apps?filter[bundleId]=com.luolihao.watermarklab')
-          assert len(apps) == 1 and apps[0]['id'] == '6832294428', 'App 记录不匹配，停止上传'
-          builds = read('builds?filter[app]=6832294428&filter[version]=' + os.environ['BUILD_NUMBER'])
-          assert not builds, '构建号已存在，请重新启动一次工作流'
-          print('App 记录匹配；0.1.0 (' + os.environ['BUILD_NUMBER'] + ') 构建号可用。')
-          PY
+          echo "准备构建 0.1.0 (${BUILD_NUMBER})，Bundle ID: ${BUNDLE_ID}（此工作流不连接 App Store Connect）。"
       - name: 安装并校验签名材料
         env:
           CERTIFICATE_BASE64: ${{ secrets.IOS_SIGNING_CERTIFICATE_BASE64 }}
@@ -128,25 +107,11 @@ jobs:
           xcodebuild -exportArchive -archivePath build/WatermarkLab.xcarchive \
             -exportOptionsPlist "$RUNNER_TEMP/WatermarkExportOptions.plist" \
             -exportPath build/export | tee build/export.log
-      - name: 验证并上传 TestFlight
-        env:
-          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
-          ASC_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_API_KEY_BASE64 }}
-        run: |
-          set -euo pipefail
-          umask 077
-          mkdir -p "$HOME/.appstoreconnect/private_keys"
-          printf '%s' "$ASC_KEY_BASE64" | base64 --decode > "$HOME/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8"
-          xcrun altool --validate-app --type ios --file build/export/WatermarkLab.ipa \
-            --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" | tee build/validate.log
-          xcrun altool --upload-app --type ios --file build/export/WatermarkLab.ipa \
-            --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" | tee build/upload.log
       - name: 保存签名包与验证证据
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: WatermarkLab-TestFlight-${{ github.run_number }}
+          name: WatermarkLab-signed-${{ github.run_number }}
           path: |
             build/export/*.ipa
             build/*.log
@@ -155,11 +120,8 @@ jobs:
           if-no-files-found: warn
       - name: 清理临时签名材料
         if: always()
-        env:
-          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
         run: |
           security delete-keychain "$RUNNER_TEMP/watermarklab-signing.keychain-db" 2>/dev/null || true
           rm -f "$RUNNER_TEMP/watermarklab.p12" "$RUNNER_TEMP/watermarklab-import.p12" "$RUNNER_TEMP/watermarklab.mobileprovision" \
             "$RUNNER_TEMP/watermarklab-profile.plist" "$RUNNER_TEMP/WatermarkExportOptions.plist"
           if [ -n "${PROFILE_UUID:-}" ]; then rm -f "$HOME/Library/MobileDevice/Provisioning Profiles/$PROFILE_UUID.mobileprovision"; fi
-          if [ -n "$ASC_KEY_ID" ]; then rm -f "$HOME/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8"; fi

@@ -29,9 +29,14 @@
 ## TestFlight 上传
 用户已创建“净帧”App Store Connect 记录，App ID 为 `6832294428`，Bundle ID 为 `com.luolihao.watermarklab`。
 
-手动运行工作流“上传净帧到 TestFlight”，会使用已验证可用的 Xcode 27.1 环境，检查 App 记录和构建号、校验模型、执行 iOS 回归、归档签名、验证并上传。版本为 `0.1.0`，构建号采用该工作流运行序号。签名材料通过 GitHub Secrets 提供，不进入源代码；当前专用 App Store 描述文件为 `WatermarkLab-AppStore-Verified`。
+- **云端只负责编译、测试与签名**：工作流“编译并签名净帧 IPA”（`.github/workflows/ios-testflight.yml`）使用 Xcode 27.1 校验模型、执行 iOS 回归、归档签名并导出 `WatermarkLab-signed-<run_number>` 产物，**不连接 App Store Connect、不上传 TestFlight**。版本为 `0.1.0`，构建号采用该工作流运行序号，签名材料通过 GitHub Secrets 提供，专用描述文件为 `WatermarkLab-AppStore-Verified`。
+- **本机直传 TestFlight**：下载签名 IPA 后，在本机直接调用 `scripts/upload_testflight.py` 通过 Apple App Store Connect REST API v1（`buildUploads` / `buildUploadFiles`）直传，不经由 GitHub：
 
-此上传流程不提交 App Store 审核、不发布 App。GitHub 上传成功后 Apple 还需要处理构建；可安装状态应在 App Store Connect 的 TestFlight 页面确认。
+```sh
+python scripts/upload_testflight.py --ipa path/to/WatermarkLab.ipa --key-id <ASC_KEY_ID> --issuer-id <ASC_ISSUER_ID> --key-path path/to/AuthKey.p8
+```
+
+此流程不提交 App Store 审核、不发布 App。上传成功后 Apple 还需要处理构建；可安装状态应在 App Store Connect 的 TestFlight 页面确认。
 
 ## Mac 本地编译
 需要 Xcode 16 或更新版本、Python 3.11+、XcodeGen：
