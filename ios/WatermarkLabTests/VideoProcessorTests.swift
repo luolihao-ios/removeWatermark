@@ -391,10 +391,12 @@ final class VideoProcessorTests: XCTestCase {
         let composition = AVMutableComposition()
         let vTrack = try XCTUnwrap(composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid))
         let aTrack = try XCTUnwrap(composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid))
+        let srcVideoTracks = try await video.loadTracks(withMediaType: .video)
+        let srcAudioTracks = try await audio.loadTracks(withMediaType: .audio)
         try vTrack.insertTimeRange(CMTimeRange(start: .zero, duration: duration),
-                                  of: XCTUnwrap(try await video.loadTracks(withMediaType: .video).first), at: .zero)
+                                  of: XCTUnwrap(srcVideoTracks.first), at: .zero)
         try aTrack.insertTimeRange(CMTimeRange(start: .zero, duration: duration),
-                                  of: XCTUnwrap(try await audio.loadTracks(withMediaType: .audio).first), at: .zero)
+                                  of: XCTUnwrap(srcAudioTracks.first), at: .zero)
         let source = file()
         let export = try XCTUnwrap(AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetHighestQuality))
         export.outputURL = source
@@ -408,8 +410,10 @@ final class VideoProcessorTests: XCTestCase {
         )
         temporary.append(result.url)
         let outAsset = AVURLAsset(url: result.url)
-        let outAudio = try XCTUnwrap(try await outAsset.loadTracks(withMediaType: .audio).first)
-        let outFormat = try XCTUnwrap(try await outAudio.load(.formatDescriptions).first)
+        let outAudioTracks = try await outAsset.loadTracks(withMediaType: .audio)
+        let outAudio = try XCTUnwrap(outAudioTracks.first)
+        let outFormats = try await outAudio.load(.formatDescriptions)
+        let outFormat = try XCTUnwrap(outFormats.first)
         let asbd = try XCTUnwrap(CMAudioFormatDescriptionGetStreamBasicDescription(outFormat))
         XCTAssertEqual(asbd.pointee.mChannelsPerFrame, 2)
     }

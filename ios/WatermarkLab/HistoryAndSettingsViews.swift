@@ -302,7 +302,7 @@ struct TimelineScrubberView: View {
                     let eText = region.endTime.map { String(format: "%.1fs", $0) } ?? "结尾"
                     Text("选区生效：\(sText) ~ \(eText)")
                         .font(.caption2.monospacedDigit())
-                        .foregroundStyle(region.startTime == nil && region.endTime == nil ? .secondary : .orange)
+                        .foregroundStyle((region.startTime == nil && region.endTime == nil) ? Color.secondary : Color.orange)
                 }
             }
         }

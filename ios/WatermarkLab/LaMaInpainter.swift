@@ -151,7 +151,7 @@ final class LaMaInpainter: FrameInpainter {
         for (clusterIndex, indices) in clusters.enumerated() {
             let clusterRegions = indices.map { active[$0] }
             let clusterRects = indices.map { expandedRects[$0] }
-            let unionMask = clusterRects.reduce(CGRect.null, CGRect.union).intersection(bounds)
+            let unionMask = clusterRects.reduce(CGRect.null) { $0.union($1) }.intersection(bounds)
             guard unionMask.width >= 1, unionMask.height >= 1 else { continue }
 
             let canTile = clusterRegions.count == 1 && clusterRegions[0].kind == .rectangle

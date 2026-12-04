@@ -86,8 +86,8 @@ enum FrameGeometry {
             changed = false
             outer: for i in 0..<clusters.count {
                 for j in (i + 1)..<clusters.count {
-                    let unionA = clusters[i].map { rects[$0] }.reduce(CGRect.null, CGRect.union)
-                    let unionB = clusters[j].map { rects[$0] }.reduce(CGRect.null, CGRect.union)
+                    let unionA = clusters[i].map { rects[$0] }.reduce(CGRect.null) { $0.union($1) }
+                    let unionB = clusters[j].map { rects[$0] }.reduce(CGRect.null) { $0.union($1) }
                     let combined = unionA.union(unionB)
                     let side = max(combined.width, combined.height) * 2.5
                     let overlaps = unionA.insetBy(dx: -24, dy: -24).intersects(unionB.insetBy(dx: -24, dy: -24))
