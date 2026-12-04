@@ -15,7 +15,9 @@ draw.ellipse((670, 190, 890, 410), fill='#087F84')
 draw.polygon([(780, 192), (802, 269), (880, 291), (802, 313), (780, 391), (758, 313), (680, 291), (758, 269)], fill='#A0F9DA')
 specs = [('iphone', 20, [2, 3]), ('iphone', 29, [2, 3]), ('iphone', 40, [2, 3]), ('iphone', 60, [2, 3]),
          ('ipad', 20, [1, 2]), ('ipad', 29, [1, 2]), ('ipad', 40, [1, 2]), ('ipad', 76, [1, 2]),
-         ('ipad', 83.5, [2]), ('ios-marketing', 1024, [1])]
+         ('ipad', 83.5, [2]), ('ios-marketing', 1024, [1]),
+         ('mac', 16, [1, 2]), ('mac', 32, [1, 2]), ('mac', 128, [1, 2]),
+         ('mac', 256, [1, 2]), ('mac', 512, [1, 2])]
 entries = []
 for idiom, size, scales in specs:
     for scale in scales:

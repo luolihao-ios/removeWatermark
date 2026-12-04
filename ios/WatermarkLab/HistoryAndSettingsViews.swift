@@ -74,13 +74,16 @@ struct SettingsSheet: View {
                 }
             }
             .navigationTitle("修复设置")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitleIfSupported()
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .platformTrailing) {
                     Button("完成") { dismiss() }
                 }
             }
         }
+        #if os(macOS)
+        .frame(minWidth: 480, minHeight: 420)
+        #endif
     }
 }
 
@@ -144,6 +147,16 @@ struct HistorySheet: View {
                                     }
                                     .buttonStyle(.borderless)
 
+                                    #if os(macOS)
+                                    Button {
+                                        PlatformActions.revealInFinder(item.url)
+                                    } label: {
+                                        Image(systemName: "folder")
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .help("在访达中显示")
+                                    #endif
+
                                     ShareLink(item: item.url) {
                                         Image(systemName: "square.and.arrow.up")
                                     }
@@ -162,16 +175,16 @@ struct HistorySheet: View {
                 }
             }
             .navigationTitle("历史与存储")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitleIfSupported()
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .platformLeading) {
                     if !model.history.isEmpty || model.storageBytes > 0 {
                         Button("清空全部", role: .destructive) {
                             confirmClearAll = true
                         }
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .platformTrailing) {
                     Button("完成") { dismiss() }
                 }
             }
@@ -189,15 +202,21 @@ struct HistorySheet: View {
                     VideoPlayer(player: AVPlayer(url: item.url))
                         .ignoresSafeArea(edges: .bottom)
                         .navigationTitle(item.name)
-                        .navigationBarTitleDisplayMode(.inline)
+                        .inlineNavigationTitleIfSupported()
                         .toolbar {
-                            ToolbarItem(placement: .topBarTrailing) {
+                            ToolbarItem(placement: .platformTrailing) {
                                 Button("关闭") { previewItem = nil }
                             }
                         }
                 }
+                #if os(macOS)
+                .frame(minWidth: 560, minHeight: 420)
+                #endif
             }
         }
+        #if os(macOS)
+        .frame(minWidth: 520, minHeight: 420)
+        #endif
     }
 }
 
@@ -226,7 +245,7 @@ struct TimelineScrubberView: View {
                                 Rectangle().fill(.secondary.opacity(0.2))
                             } else {
                                 ForEach(Array(model.filmstrip.enumerated()), id: \.offset) { _, thumb in
-                                    Image(uiImage: thumb)
+                                    Image(platformImage: thumb)
                                         .resizable()
                                         .scaledToFill()
                                         .frame(width: width / CGFloat(model.filmstrip.count), height: 34)

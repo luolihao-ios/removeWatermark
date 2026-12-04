@@ -3,12 +3,11 @@ options:
   bundleIdPrefix: com.luolihao
   deploymentTarget:
     iOS: "17.0"
+    macOS: "14.0"
   xcodeVersion: "16.0"
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
-    TARGETED_DEVICE_FAMILY: "1,2"
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
     GENERATE_INFOPLIST_FILE: YES
@@ -19,7 +18,7 @@ targets:
     platform: iOS
     sources:
       - path: WatermarkLab
-        excludes: [Resources]
+        excludes: [Resources, WatermarkLabMac.entitlements]
       - path: WatermarkLab/Resources/LaMa.mlpackage
         buildPhase: sources
       - path: WatermarkLab/Resources/开源声明.txt
@@ -28,6 +27,8 @@ targets:
         buildPhase: resources
     settings:
       base:
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
         PRODUCT_BUNDLE_IDENTIFIER: com.luolihao.watermarklab
         PRODUCT_NAME: WatermarkLab
         COREML_CODEGEN_LANGUAGE: Swift
@@ -48,7 +49,44 @@ targets:
       - target: WatermarkLab
     settings:
       base:
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
         PRODUCT_BUNDLE_IDENTIFIER: com.luolihao.watermarklab.tests
+  WatermarkLabMac:
+    type: application
+    platform: macOS
+    sources:
+      - path: WatermarkLab
+        excludes: [Resources, WatermarkLabMac.entitlements]
+      - path: WatermarkLab/Resources/LaMa.mlpackage
+        buildPhase: sources
+      - path: WatermarkLab/Resources/开源声明.txt
+        buildPhase: resources
+      - path: WatermarkLab/Resources/LaMa-LICENSE.txt
+        buildPhase: resources
+    settings:
+      base:
+        MACOSX_DEPLOYMENT_TARGET: "14.0"
+        PRODUCT_BUNDLE_IDENTIFIER: com.luolihao.watermarklab
+        PRODUCT_NAME: WatermarkLab
+        PRODUCT_MODULE_NAME: WatermarkLab
+        COREML_CODEGEN_LANGUAGE: Swift
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_ENTITLEMENTS: WatermarkLab/WatermarkLabMac.entitlements
+        ENABLE_HARDENED_RUNTIME: YES
+        INFOPLIST_KEY_CFBundleDisplayName: 净帧验证版
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.video
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+        INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: 将修复后的视频保存到你的相册。
+  WatermarkLabMacTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [WatermarkLabTests]
+    dependencies:
+      - target: WatermarkLabMac
+    settings:
+      base:
+        MACOSX_DEPLOYMENT_TARGET: "14.0"
+        PRODUCT_BUNDLE_IDENTIFIER: com.luolihao.watermarklab.mac.tests
 schemes:
   WatermarkLab:
     build:
@@ -57,4 +95,12 @@ schemes:
         WatermarkLabTests: [test]
     test:
       targets: [WatermarkLabTests]
+      gatherCoverageData: true
+  WatermarkLabMac:
+    build:
+      targets:
+        WatermarkLabMac: all
+        WatermarkLabMacTests: [test]
+    test:
+      targets: [WatermarkLabMacTests]
       gatherCoverageData: true

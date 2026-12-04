@@ -20,11 +20,11 @@ struct ContentView: View {
                     editorView
                 }
             }
-            .background(Color(uiColor: .systemGroupedBackground))
+            .background(Color.platformGroupedBackground)
             .navigationTitle("净帧 · 视频修复")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitleIfSupported()
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .platformLeading) {
                     Button {
                         showingHistory = true
                     } label: {
@@ -33,7 +33,7 @@ struct ContentView: View {
                     .accessibilityLabel("历史与存储")
                 }
 
-                ToolbarItemGroup(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .platformTrailing) {
                     if model.source != nil && !model.isProcessing {
                         Menu {
                             PhotosPicker(selection: $photoItem, matching: .videos, photoLibrary: .shared()) {
@@ -294,7 +294,7 @@ struct ContentView: View {
                                 .font(.caption.weight(selected ? .semibold : .regular))
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 5)
-                                .background(selected ? Color.teal : Color(uiColor: .secondarySystemFill),
+                                .background(selected ? Color.teal : Color.platformSecondaryFill,
                                             in: Capsule())
                                 .foregroundStyle(selected ? .white : .primary)
                         }
@@ -483,6 +483,17 @@ struct ContentView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
+
+                #if os(macOS)
+                Button {
+                    PlatformActions.revealInFinder(result.url)
+                } label: {
+                    Image(systemName: "folder")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help("在访达中显示")
+                #endif
 
                 if let logURL = model.logURL {
                     ShareLink(item: logURL) {

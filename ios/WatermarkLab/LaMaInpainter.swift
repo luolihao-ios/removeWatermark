@@ -1,7 +1,9 @@
 import CoreML
 import CoreImage
 import CoreVideo
+#if canImport(UIKit)
 import UIKit
+#endif
 
 enum RepairError: LocalizedError {
     case message(String)
@@ -38,6 +40,7 @@ final class LaMaModelCache: @unchecked Sendable {
     private var memoryObserver: NSObjectProtocol?
 
     private init() {
+        #if canImport(UIKit)
         memoryObserver = NotificationCenter.default.addObserver(
             forName: UIApplication.didReceiveMemoryWarningNotification,
             object: nil,
@@ -45,6 +48,7 @@ final class LaMaModelCache: @unchecked Sendable {
         ) { [weak self] _ in
             self?.clear()
         }
+        #endif
     }
 
     deinit {
@@ -397,7 +401,7 @@ final class LaMaInpainter: FrameInpainter {
 
     /// 供主界面进行单帧即时效果试修，结果可直接覆盖在预览画布上对比。
     static func repairSingleFrame(cgImage: CGImage, regions: [WatermarkRegion],
-                                  options: RepairOptions, at time: Double) throws -> (image: UIImage, elapsedMS: Double) {
+                                  options: RepairOptions, at time: Double) throws -> (image: PlatformImage, elapsedMS: Double) {
         let context = CIContext(options: [.cacheIntermediates: false])
         let inpainter = try LaMaInpainter(context: context)
         let size = CGSize(width: cgImage.width, height: cgImage.height)
@@ -412,6 +416,6 @@ final class LaMaInpainter: FrameInpainter {
                                                    format: .RGBA8, colorSpace: colorSpace) else {
             throw RepairError.message("单帧预览渲染失败。")
         }
-        return (UIImage(cgImage: rendered), elapsedMS)
+        return (PlatformImage.fromCGImage(rendered), elapsedMS)
     }
 }

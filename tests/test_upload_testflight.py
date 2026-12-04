@@ -8,6 +8,7 @@ from unittest import mock
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+import asc_common
 import upload_testflight
 
 
@@ -46,7 +47,7 @@ class UploadTestFlightTests(unittest.TestCase):
             self.assertEqual(size, len(content))
             self.assertEqual(md5_hex, hashlib.md5(content).hexdigest())
 
-    def test_upload_ipa_rejects_duplicate_build_and_commits_with_md5(self):
+    def test_upload_ipa_isolates_ios_platform_and_commits_with_md5(self):
         with tempfile.TemporaryDirectory() as tmp:
             ipa = Path(tmp) / 'WatermarkLab.ipa'
             _make_fake_ipa(ipa, short_version='0.1.0', build_version='88')
@@ -61,10 +62,13 @@ class UploadTestFlightTests(unittest.TestCase):
                 if method == 'GET' and path.startswith('apps?'):
                     return {'data': [{'id': '6832294428'}]}
                 if method == 'GET' and path.startswith('builds?'):
+                    self.assertIn('filter[preReleaseVersion.platform]=IOS', path)
                     return {'data': []}
                 if method == 'POST' and path == 'buildUploads':
+                    self.assertEqual(payload['data']['attributes']['platform'], 'IOS')
                     return {'data': {'id': 'upload-123'}}
                 if method == 'POST' and path == 'buildUploadFiles':
+                    self.assertEqual(payload['data']['attributes']['uti'], 'com.apple.ipa')
                     return {
                         'data': {
                             'id': 'file-456',
@@ -87,9 +91,13 @@ class UploadTestFlightTests(unittest.TestCase):
                 uploaded_ops.append((Path(path), op))
                 return 200
 
-            with mock.patch.object(upload_testflight, 'make_jwt', return_value='jwt-token'), \
-                 mock.patch.object(upload_testflight, 'asc_request', side_effect=fake_asc_request), \
-                 mock.patch.object(upload_testflight, 'upload_chunk', side_effect=fake_upload_chunk):
+            with mock.patch.object(asc_common, 'make_jwt', return_value='jwt-token'), \
+                 mock.patch.object(asc_common, 'asc_request', side_effect=fake_asc_request), \
+                 mock.patch.object(asc_common, 'upload_chunk', side_effect=fake_upload_chunk):
+                check_res = upload_testflight.upload_ipa(ipa, 'KEY1', 'ISS1', key_file, check_only=True)
+                self.assertEqual(check_res['state'], 'CHECK_ONLY_PASSED')
+                self.assertEqual(len(uploaded_ops), 0)
+
                 result = upload_testflight.upload_ipa(ipa, 'KEY1', 'ISS1', key_file, poll_seconds=5)
 
             self.assertEqual(result['state'], 'COMPLETE')
@@ -106,8 +114,8 @@ class UploadTestFlightTests(unittest.TestCase):
                     return {'data': [{'id': 'existing-build'}]}
                 raise AssertionError('Should not proceed past duplicate build check')
 
-            with mock.patch.object(upload_testflight, 'make_jwt', return_value='jwt-token'), \
-                 mock.patch.object(upload_testflight, 'asc_request', side_effect=duplicate_asc_request):
+            with mock.patch.object(asc_common, 'make_jwt', return_value='jwt-token'), \
+                 mock.patch.object(asc_common, 'asc_request', side_effect=duplicate_asc_request):
                 with self.assertRaises(RuntimeError):
                     upload_testflight.upload_ipa(ipa, 'KEY1', 'ISS1', key_file)
 

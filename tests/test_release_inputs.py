@@ -41,6 +41,28 @@ class ReleaseInputsTests(unittest.TestCase):
         self.assertEqual(result['provisioningProfiles'], {'com.luolihao.watermarklab': 'profile-uuid'})
         self.assertEqual(result['method'], 'app-store-connect')
 
+    def test_macos_profile_and_export_options_are_separate_from_ios(self):
+        mac_profile = {
+            'TeamIdentifier': ['5J4K4PZHCV'],
+            'ExpirationDate': self.now + timedelta(days=30),
+            'Entitlements': {'com.apple.application-identifier': '5J4K4PZHCV.com.luolihao.watermarklab',
+                             'get-task-allow': False},
+            'DeveloperCertificates': [b'certificate'],
+            'UUID': 'mac-profile-uuid',
+        }
+        self.module.validate_macos_profile(mac_profile, self.now)
+        # iOS 描述文件不能通过 macOS 校验
+        with self.assertRaises(ValueError):
+            self.module.validate_macos_profile(self.profile, self.now)
+        # macOS 描述文件也不能混用 iOS 校验
+        with self.assertRaises(ValueError):
+            self.module.validate_profile(mac_profile, self.now)
+
+        mac_export = self.module.macos_export_options('mac-profile-uuid')
+        self.assertEqual(mac_export['provisioningProfiles'], {'com.luolihao.watermarklab': 'mac-profile-uuid'})
+        self.assertEqual(mac_export['installerSigningCertificate'], '3rd Party Mac Developer Installer')
+        self.assertEqual(mac_export['method'], 'app-store-connect')
+
     def test_every_icon_is_opaque_and_matches_declared_pixel_size(self):
         folder = ROOT / 'ios/WatermarkLab/Assets.xcassets/AppIcon.appiconset'
         contents = json.loads((folder / 'Contents.json').read_text(encoding='utf8'))

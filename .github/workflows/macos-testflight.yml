@@ -1,0 +1,183 @@
+name: 净帧 macOS 测试与上传
+
+on:
+  workflow_dispatch:
+    inputs:
+      upload_to_testflight:
+        description: 是否签名并上传 macOS 构建到 TestFlight（需已配置 macOS 签名 Secrets）
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: watermarklab-macos
+  cancel-in-progress: false
+
+jobs:
+  macos:
+    runs-on: ${{ inputs.upload_to_testflight && 'xcode-27' || 'macos-15' }}
+    timeout-minutes: 60
+    env:
+      TEAM_ID: 5J4K4PZHCV
+      BUNDLE_ID: com.luolihao.watermarklab
+      BUILD_NUMBER: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 配置 Xcode 与 Python 回归测试
+        run: |
+          set -euo pipefail
+          if [ -d "/Applications/Xcode_27.1.app/Contents/Developer" ]; then
+            echo "DEVELOPER_DIR=/Applications/Xcode_27.1.app/Contents/Developer" >> "$GITHUB_ENV"
+            export DEVELOPER_DIR="/Applications/Xcode_27.1.app/Contents/Developer"
+          fi
+          xcodebuild -version
+          python3 -m pip install -r requirements-release.txt
+          python3 -m unittest discover -s tests -v
+      - name: macOS 上传前检查（App 记录与 MAC_OS 构建号）
+        if: ${{ inputs.upload_to_testflight }}
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          ASC_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_API_KEY_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s' "$ASC_KEY_BASE64" | base64 --decode > "$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          python3 scripts/upload_macos_testflight.py \
+            --check-only \
+            --build-version "$BUILD_NUMBER" \
+            --short-version "0.1.0" \
+            --key-id "$ASC_KEY_ID" \
+            --issuer-id "$ASC_ISSUER_ID" \
+            --key-path "$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+      - name: 安装并校验 macOS 签名材料
+        if: ${{ inputs.upload_to_testflight }}
+        env:
+          MACOS_PROFILE_BASE64: ${{ secrets.MACOS_PROFILE_WATERMARKLAB_BASE64 }}
+          APP_CERT_BASE64: ${{ secrets.MACOS_APP_CERTIFICATE_BASE64 || secrets.IOS_SIGNING_CERTIFICATE_BASE64 }}
+          APP_CERT_PASSWORD: ${{ secrets.MACOS_APP_CERTIFICATE_PASSWORD || secrets.IOS_SIGNING_CERTIFICATE_PASSWORD }}
+          INSTALLER_CERT_BASE64: ${{ secrets.MACOS_INSTALLER_CERTIFICATE_BASE64 }}
+          INSTALLER_CERT_PASSWORD: ${{ secrets.MACOS_INSTALLER_CERTIFICATE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$MACOS_PROFILE_BASE64" && test -n "$APP_CERT_BASE64" && test -n "$APP_CERT_PASSWORD"
+          test -n "$INSTALLER_CERT_BASE64" && test -n "$INSTALLER_CERT_PASSWORD"
+
+          printf '%s' "$APP_CERT_BASE64" | base64 --decode > "$RUNNER_TEMP/macos-app.p12"
+          printf '%s' "$INSTALLER_CERT_BASE64" | base64 --decode > "$RUNNER_TEMP/macos-installer.p12"
+          printf '%s' "$MACOS_PROFILE_BASE64" | base64 --decode > "$RUNNER_TEMP/macos-watermarklab.provisionprofile"
+
+          security cms -D -i "$RUNNER_TEMP/macos-watermarklab.provisionprofile" > "$RUNNER_TEMP/macos-profile.plist"
+          python3 scripts/release_inputs.py "$RUNNER_TEMP/macos-profile.plist" "$RUNNER_TEMP/MacExportOptions.plist" --platform macos
+          CERTIFICATE_PASSWORD="$APP_CERT_PASSWORD" python3 scripts/prepare_signing.py \
+            "$RUNNER_TEMP/macos-app.p12" "$RUNNER_TEMP/macos-app-import.p12" "$RUNNER_TEMP/macos-profile.plist"
+
+          PROFILE_UUID=$(/usr/libexec/PlistBuddy -c 'Print UUID' "$RUNNER_TEMP/macos-profile.plist")
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          cp "$RUNNER_TEMP/macos-watermarklab.provisionprofile" "$HOME/Library/MobileDevice/Provisioning Profiles/$PROFILE_UUID.provisionprofile"
+
+          KEYCHAIN_PATH="$RUNNER_TEMP/watermarklab-mac-signing.keychain-db"
+          KEYCHAIN_PASSWORD=$(openssl rand -hex 24)
+          echo "::add-mask::$KEYCHAIN_PASSWORD"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+
+          IMPORT_APP_PASSWORD=$(python3 - <<'PY'
+          import os
+          lines = open(os.environ['GITHUB_ENV']).read().splitlines()
+          print(next(line.split('=', 1)[1] for line in reversed(lines) if line.startswith('IMPORT_CERTIFICATE_PASSWORD=')))
+          PY
+          )
+          security import "$RUNNER_TEMP/macos-app-import.p12" -P "$IMPORT_APP_PASSWORD" -k "$KEYCHAIN_PATH" -T /usr/bin/codesign
+          security import "$RUNNER_TEMP/macos-installer.p12" -P "$INSTALLER_CERT_PASSWORD" -k "$KEYCHAIN_PATH" -T /usr/bin/productbuild
+          security set-key-partition-list -S apple-tool:,apple:,codesign:,productbuild: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH"
+          echo "KEYCHAIN_PATH=$KEYCHAIN_PATH" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: ios/WatermarkLab/Resources/LaMa.mlpackage
+          key: lama-${{ hashFiles('models/lama.json') }}
+      - name: 准备模型和 Xcode 工程
+        run: |
+          set -euo pipefail
+          python3 scripts/download_model.py
+          brew install xcodegen
+          xcodegen generate --spec ios/project.yml
+      - name: 执行 macOS 回归和真实模型测试
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          xcodebuild test -project ios/WatermarkLab.xcodeproj -scheme WatermarkLabMac \
+            -destination 'platform=macOS' -parallel-testing-enabled NO \
+            -resultBundlePath build/MacTests.xcresult CODE_SIGNING_ALLOWED=NO | tee build/macos-tests.log
+      - name: 构建未签名 macOS App（仅测试模式）
+        if: ${{ !inputs.upload_to_testflight }}
+        run: |
+          set -euo pipefail
+          xcodebuild build -project ios/WatermarkLab.xcodeproj -scheme WatermarkLabMac \
+            -configuration Release -destination 'platform=macOS' \
+            -derivedDataPath build/mac-release \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" CODE_SIGNING_ALLOWED=NO | tee build/macos-build.log
+          test -d build/mac-release/Build/Products/Release/WatermarkLab.app/Contents/Resources/LaMa.mlmodelc
+          mkdir -p build/mac-unsigned
+          ditto -c -k --keepParent build/mac-release/Build/Products/Release/WatermarkLab.app build/mac-unsigned/WatermarkLab-macOS-unsigned.zip
+      - name: 归档并导出已签名 macOS PKG
+        if: ${{ inputs.upload_to_testflight }}
+        run: |
+          set -euo pipefail
+          security find-identity -v -p codesigning "$KEYCHAIN_PATH" | grep -F "$CERT_SHA1"
+          xcodebuild archive -project ios/WatermarkLab.xcodeproj -scheme WatermarkLabMac \
+            -configuration Release -destination 'generic/platform=macOS' \
+            -archivePath build/WatermarkLabMac.xcarchive \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Apple Distribution" \
+            DEVELOPMENT_TEAM="$TEAM_ID" PROVISIONING_PROFILE_SPECIFIER="$PROFILE_UUID" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" | tee build/macos-archive.log
+          test -d build/WatermarkLabMac.xcarchive/Products/Applications/WatermarkLab.app/Contents/Resources/LaMa.mlmodelc
+          xcodebuild -exportArchive -archivePath build/WatermarkLabMac.xcarchive \
+            -exportOptionsPlist "$RUNNER_TEMP/MacExportOptions.plist" \
+            -exportPath build/export | tee build/macos-export.log
+      - name: 校验并上传 macOS PKG 到 TestFlight
+        if: ${{ inputs.upload_to_testflight }}
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          PKG_PATH=$(find build/export -maxdepth 1 -name '*.pkg' | head -n 1)
+          test -n "$PKG_PATH"
+          python3 scripts/upload_macos_testflight.py \
+            --pkg "$PKG_PATH" \
+            --key-id "$ASC_KEY_ID" \
+            --issuer-id "$ASC_ISSUER_ID" \
+            --key-path "$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8" \
+            --poll-seconds 90 | tee build/macos-upload.log
+      - name: 保存 macOS 测试与构建产物
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: WatermarkLab-macOS-${{ github.run_number }}
+          path: |
+            build/mac-unsigned/*.zip
+            build/export/*.pkg
+            build/*.log
+            build/MacTests.xcresult
+          if-no-files-found: warn
+      - name: 清理临时签名材料
+        if: always()
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+        run: |
+          security delete-keychain "$RUNNER_TEMP/watermarklab-mac-signing.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/macos-app.p12" "$RUNNER_TEMP/macos-app-import.p12" \
+            "$RUNNER_TEMP/macos-installer.p12" "$RUNNER_TEMP/macos-watermarklab.provisionprofile" \
+            "$RUNNER_TEMP/macos-profile.plist" "$RUNNER_TEMP/MacExportOptions.plist" \
+            "$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          if [ -n "${PROFILE_UUID:-}" ]; then rm -f "$HOME/Library/MobileDevice/Provisioning Profiles/$PROFILE_UUID.provisionprofile"; fi

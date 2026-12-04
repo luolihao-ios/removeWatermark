@@ -22,8 +22,8 @@ struct ImportedMovie: Transferable {
 final class VideoEditorModel: ObservableObject {
     @Published var source: URL?
     @Published var metadata: VideoMetadata?
-    @Published var thumbnail: UIImage?
-    @Published var filmstrip: [UIImage] = []
+    @Published var thumbnail: PlatformImage?
+    @Published var filmstrip: [PlatformImage] = []
     @Published var duration: Double = 0
     @Published var position: Double = 0
 
@@ -42,7 +42,7 @@ final class VideoEditorModel: ObservableObject {
     @Published var options = RepairOptions()
 
     // 单帧即时试修
-    @Published var previewedFrame: UIImage?
+    @Published var previewedFrame: PlatformImage?
     @Published var previewFrameMS: Double?
     @Published var isPreviewingFrame = false
 
@@ -67,7 +67,11 @@ final class VideoEditorModel: ObservableObject {
     private var filmstripTask: Task<Void, Never>?
     private var singleFrameTask: Task<Void, Never>?
     private var lastScrubDate: Date = .distantPast
+    #if canImport(UIKit)
     private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
+    #else
+    private var macActivity: NSObjectProtocol?
+    #endif
 
     init() {
         selectedRegionID = regions.first?.id
@@ -147,7 +151,7 @@ final class VideoEditorModel: ObservableObject {
                 exportStart = 0
                 exportEnd = seconds
                 useCustomRange = false
-                thumbnail = UIImage(cgImage: frame)
+                thumbnail = PlatformImage.fromCGImage(frame)
                 filmstrip = []
                 previewedFrame = nil
                 previewFrameMS = nil
@@ -204,13 +208,13 @@ final class VideoEditorModel: ObservableObject {
             generator.requestedTimeToleranceBefore = CMTime(seconds: 0.4, preferredTimescale: 600)
             generator.requestedTimeToleranceAfter = CMTime(seconds: 0.4, preferredTimescale: 600)
             let count = 8
-            var images: [UIImage] = []
+            var images: [PlatformImage] = []
             for idx in 0..<count {
                 if Task.isCancelled { return }
                 let ratio = Double(idx) / Double(max(1, count - 1))
                 let t = CMTime(seconds: min(max(0, duration - 0.05), duration * ratio), preferredTimescale: 600)
                 if let cg = try? await generator.image(at: t).image {
-                    images.append(UIImage(cgImage: cg))
+                    images.append(PlatformImage.fromCGImage(cg))
                 }
             }
             if !Task.isCancelled {
@@ -253,7 +257,7 @@ final class VideoEditorModel: ObservableObject {
                 generator.requestedTimeToleranceAfter = tolerance
                 let frame = try await generator.image(at: CMTime(seconds: seconds, preferredTimescale: 600)).image
                 try Task.checkCancellation()
-                thumbnail = UIImage(cgImage: frame)
+                thumbnail = PlatformImage.fromCGImage(frame)
             } catch {
                 if !Task.isCancelled && exact {
                     errorMessage = "预览帧读取失败：\(error.localizedDescription)"
@@ -410,7 +414,14 @@ final class VideoEditorModel: ObservableObject {
                 durationLimit: durationLimit,
                 options: options
             )
+            #if canImport(UIKit)
             UIApplication.shared.isIdleTimerDisabled = true
+            #else
+            macActivity = ProcessInfo.processInfo.beginActivity(
+                options: [.userInitiated, .idleSystemSleepDisabled],
+                reason: "Video Watermark Repair"
+            )
+            #endif
             worker = Task.detached(priority: .userInitiated) { [weak self] in
                 do {
                     let result = try await VideoProcessor().process(request: request, log: log) { progress in
@@ -437,8 +448,15 @@ final class VideoEditorModel: ObservableObject {
                 await MainActor.run { [weak self] in
                     self?.isProcessing = false
                     self?.worker = nil
+                    #if canImport(UIKit)
                     self?.endBackgroundGraceTask()
                     UIApplication.shared.isIdleTimerDisabled = false
+                    #else
+                    if let activity = self?.macActivity {
+                        ProcessInfo.processInfo.endActivity(activity)
+                        self?.macActivity = nil
+                    }
+                    #endif
                 }
             }
         } catch { errorMessage = "无法创建诊断日志：\(error.localizedDescription)" }
@@ -450,6 +468,7 @@ final class VideoEditorModel: ObservableObject {
     }
 
     func handleScenePhaseChange(_ phase: ScenePhase) {
+        #if canImport(UIKit)
         switch phase {
         case .background:
             guard isProcessing, backgroundTaskID == .invalid else { return }
@@ -464,14 +483,17 @@ final class VideoEditorModel: ObservableObject {
         default:
             break
         }
+        #endif
     }
 
+    #if canImport(UIKit)
     private func endBackgroundGraceTask() {
         if backgroundTaskID != .invalid {
             UIApplication.shared.endBackgroundTask(backgroundTaskID)
             backgroundTaskID = .invalid
         }
     }
+    #endif
 
     // MARK: - 相册保存与历史管理
 

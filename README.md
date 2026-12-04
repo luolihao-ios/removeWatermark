@@ -13,30 +13,31 @@
 建议首次使用 5–15 秒、720p 或 1080p、带固定角标的视频。判断三件事：修复是否自然、连续播放是否闪烁、3 秒视频的处理耗时是否能接受。日志记录模型加载、帧数、平均每帧耗时（包含图像渲染）、温度状态和输出信息，不记录视频图像。
 
 ## 当前限制
-- 最低 iOS 17；iPhone/iPad 原生界面。
+- 最低 iOS 17 / macOS 14；iPhone、iPad 与 Mac 原生界面。
 - 逐帧 LaMa 是图像修复，不具有多帧视频模型的时序一致性保证；虽已加入静态/低运动背景的帧间平滑与静态补丁复用，复杂高速运动背景仍可能闪烁或变形。真机速度尚需实测。
 - 支持多区域固定框选、自由画笔掩码及分时段生效，首版仍不自动识别或自动跟踪移动水印。
 - 输出 SDR H.264 或 HEVC MP4；HDR 会转为 SDR，重新编码不是无损。画面保持显示方向与尺寸，奇数尺寸补到偶数。宽高最大 4096 像素。
 - 单声道/立体声转 AAC，多声道（如 5.1）自动下混为立体声 AAC；无音轨视频可用。保留原视频时间戳，不强行固定帧率。
-- 短时切后台会申请系统后台保活缓冲，超时挂起时自动取消并清理未完成文件；处理结果可在 App 内“历史与存储”随时清理。
+- iOS 短时切后台会申请系统后台保活缓冲，超时挂起时自动取消并清理未完成文件；处理结果可在 App 内“历史与存储”随时清理。
 - App 内置模型约 217 MB（本项目实际固定文件之和，安装编译后大小不同）。仅在构建阶段下载，App 无需下载模型。
 
-## GitHub Actions 安装包
-运行工作流“iOS 离线视频验证版”。工作流先校验模型、执行模拟器 XCTest（包含真实单帧推理），再编译真机版本，成功后产物为 `WatermarkLab-unsigned-ipa`。
-
-这是未签名 IPA，需要用已有的 Apple 签名方式重新签名后安装。默认 Bundle ID：`com.luolihao.watermarklab`。其他 App 的专用描述文件不能直接用于此 ID；重新签名工具需要生成匹配描述文件。此流程不创建 App Store 记录，不上传 TestFlight、不提交审核。
-
-## TestFlight 上传
+## iOS 编译与本机直传 TestFlight（面向 iPhone 真机）
 用户已创建“净帧”App Store Connect 记录，App ID 为 `6832294428`，Bundle ID 为 `com.luolihao.watermarklab`。
 
-- **云端只负责编译、测试与签名**：工作流“编译并签名净帧 IPA”（`.github/workflows/ios-testflight.yml`）使用 Xcode 27.1 校验模型、执行 iOS 回归、归档签名并导出 `WatermarkLab-signed-<run_number>` 产物，**不连接 App Store Connect、不上传 TestFlight**。版本为 `0.1.0`，构建号采用该工作流运行序号，签名材料通过 GitHub Secrets 提供，专用描述文件为 `WatermarkLab-AppStore-Verified`。
-- **本机直传 TestFlight**：下载签名 IPA 后，在本机直接调用 `scripts/upload_testflight.py` 通过 Apple App Store Connect REST API v1（`buildUploads` / `buildUploadFiles`）直传，不经由 GitHub：
+- **GitHub 只负责编译、测试与签名**：工作流“编译并签名净帧 IPA”（`.github/workflows/ios-testflight.yml`）在云端校验模型、执行 iOS 模拟器回归测试、归档签名并导出 `WatermarkLab-signed-<run_number>` 产物，**不连接 App Store Connect、不上传 TestFlight**。签名材料通过 GitHub Secrets 提供，专用描述文件为 `WatermarkLab-AppStore-Verified`。
+- **本机直传 iOS TestFlight**：下载签名 `.ipa` 后，在本机调用 iOS 专用脚本 `scripts/upload_ios_testflight.py`（仅校验 `.ipa` 与 `platform=IOS` 构建号，支持 `--check-only`）：
 
 ```sh
-python scripts/upload_testflight.py --ipa path/to/WatermarkLab.ipa --key-id <ASC_KEY_ID> --issuer-id <ASC_ISSUER_ID> --key-path path/to/AuthKey.p8
+python scripts/upload_ios_testflight.py --ipa path/to/WatermarkLab.ipa --key-id <ASC_KEY_ID> --issuer-id <ASC_ISSUER_ID> --key-path path/to/AuthKey.p8
 ```
 
-此流程不提交 App Store 审核、不发布 App。上传成功后 Apple 还需要处理构建；可安装状态应在 App Store Connect 的 TestFlight 页面确认。
+## macOS 测试与 GitHub TestFlight 上传（与 iOS 完全隔离）
+macOS 版的测试与上传全部在 GitHub Actions 独立工作流“净帧 macOS 测试与上传”（`.github/workflows/macos-testflight.yml`）中完成：
+- 默认（`upload_to_testflight=false`）：在云端执行 `WatermarkLabMacTests` 全套测试并产出未签名 macOS App 供验证。
+- 开启上传（`upload_to_testflight=true`）：先运行 `scripts/upload_macos_testflight.py --check-only` 检查 `platform=MAC_OS` 构建号（与 iOS 构建号互不冲突），使用 `scripts/release_inputs.py --platform macos` 校验 macOS 描述文件与签名证书，归档导出 `.pkg` 后直接上传 macOS TestFlight。
+- macOS TestFlight 上传需额外配置 GitHub Secrets：`MACOS_PROFILE_WATERMARKLAB_BASE64`、`MACOS_INSTALLER_CERTIFICATE_BASE64`、`MACOS_INSTALLER_CERTIFICATE_PASSWORD`（以及可选 `MACOS_APP_CERTIFICATE_BASE64`/`MACOS_APP_CERTIFICATE_PASSWORD`，未设置时复用 `Apple Distribution` 证书）。
+
+两个平台均不自动提交 App Store 审核或发布；上传成功后可在 App Store Connect 的 TestFlight 页面按 iOS / macOS 分别确认处理状态。
 
 ## Mac 本地编译
 需要 Xcode 16 或更新版本、Python 3.11+、XcodeGen：

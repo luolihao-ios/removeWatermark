@@ -180,15 +180,18 @@ struct ComparisonView: View {
                 .padding(.bottom, 12)
             }
             .navigationTitle("效果对比")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitleIfSupported()
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .platformTrailing) {
                     Button("完成") { dismiss() }
                 }
             }
             .onAppear { setupPlayers() }
             .onDisappear { tearDownPlayers() }
         }
+        #if os(macOS)
+        .frame(minWidth: 680, minHeight: 540)
+        #endif
     }
 
     private var statusBadgeText: String {
@@ -320,6 +323,37 @@ struct ComparisonView: View {
     }
 }
 
+#if os(macOS)
+private struct PlayerLayerView: NSViewRepresentable {
+    let player: AVPlayer
+
+    func makeNSView(context: Context) -> PlayerContainerNSView {
+        let view = PlayerContainerNSView()
+        view.playerLayer.videoGravity = .resizeAspect
+        view.playerLayer.player = player
+        return view
+    }
+
+    func updateNSView(_ nsView: PlayerContainerNSView, context: Context) {
+        if nsView.playerLayer.player !== player {
+            nsView.playerLayer.player = player
+        }
+    }
+}
+
+private final class PlayerContainerNSView: NSView {
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func makeBackingLayer() -> CALayer { AVPlayerLayer() }
+
+    var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+}
+#else
 private struct PlayerLayerView: UIViewRepresentable {
     let player: AVPlayer
 
@@ -341,3 +375,4 @@ private final class PlayerContainerUIView: UIView {
     override static var layerClass: AnyClass { AVPlayerLayer.self }
     var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
 }
+#endif

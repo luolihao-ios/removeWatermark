@@ -1,8 +1,8 @@
 import SwiftUI
 
 struct WatermarkCanvasView: View {
-    let image: UIImage
-    let previewedImage: UIImage?
+    let image: PlatformImage
+    let previewedImage: PlatformImage?
     let previewMS: Double?
     let videoSize: CGSize
     let currentTime: Double
@@ -57,7 +57,7 @@ struct WatermarkCanvasView: View {
                 Color.black
 
                 ZStack(alignment: .topLeading) {
-                    Image(uiImage: displayImage)
+                    Image(platformImage: displayImage)
                         .resizable()
                         .frame(width: fitRect.width, height: fitRect.height)
                         .contentShape(Rectangle())
@@ -409,11 +409,11 @@ struct WatermarkCanvasView: View {
     }
 
     @ViewBuilder
-    private func loupeView(at normalized: CGPoint, sourceImage: UIImage) -> some View {
+    private func loupeView(at normalized: CGPoint, sourceImage: PlatformImage) -> some View {
         let diameter: CGFloat = 104
         let cropFraction: CGFloat = 0.14
-        let cg = sourceImage.cgImage
-        let cropped: UIImage? = {
+        let cg = sourceImage.platformCGImage
+        let cropped: PlatformImage? = {
             guard let cg else { return nil }
             let w = CGFloat(cg.width)
             let h = CGFloat(cg.height)
@@ -422,12 +422,12 @@ struct WatermarkCanvasView: View {
             let cy = min(max(side / 2, normalized.y * h), max(side / 2, h - side / 2))
             let cropRect = CGRect(x: cx - side / 2, y: cy - side / 2, width: side, height: side).integral
             guard let sub = cg.cropping(to: cropRect) else { return nil }
-            return UIImage(cgImage: sub)
+            return PlatformImage.fromCGImage(sub)
         }()
 
         ZStack {
             if let cropped {
-                Image(uiImage: cropped)
+                Image(platformImage: cropped)
                     .resizable()
                     .interpolation(.none)
                     .frame(width: diameter, height: diameter)
