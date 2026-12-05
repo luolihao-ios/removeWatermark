@@ -13,7 +13,7 @@ final class Diagnostics: @unchecked Sendable {
         let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let folder = documents.appendingPathComponent("诊断日志", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        url = folder.appendingPathComponent("视频修复-\(UUID().uuidString).jsonl")
+        url = folder.appendingPathComponent("视频消除-\(UUID().uuidString).jsonl")
         FileManager.default.createFile(atPath: url.path, contents: nil)
         handle = try FileHandle(forWritingTo: url)
         #if canImport(UIKit)
@@ -25,7 +25,7 @@ final class Diagnostics: @unchecked Sendable {
         #endif
         write("session", ["os": osVersion,
                           "device": deviceModel,
-                          "modelRevision": "5ed76e3799ab4cad31381750d29880c267477e18"])
+                          "architecture": "edge-cloud-avfoundation"])
     }
 
     deinit { try? handle.close() }

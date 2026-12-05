@@ -29,7 +29,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: 配置 Xcode 与 Python 回归测试
+      - name: 配置 Xcode 与 Python / 后端回归测试
         run: |
           set -euo pipefail
           if [ -d "/Applications/Xcode_27.1.app/Contents/Developer" ]; then
@@ -37,8 +37,9 @@ jobs:
             export DEVELOPER_DIR="/Applications/Xcode_27.1.app/Contents/Developer"
           fi
           xcodebuild -version
-          python3 -m pip install -r requirements-release.txt
+          python3 -m pip install -r requirements-release.txt -r backend/requirements.txt
           python3 -m unittest discover -s tests -v
+          python3 -m unittest discover -s backend/tests -v
       - name: macOS 上传前检查（App 记录与 MAC_OS 构建号）
         if: ${{ inputs.upload_to_testflight }}
         env:
@@ -101,17 +102,12 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple:,codesign:,productbuild: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
           security list-keychains -d user -s "$KEYCHAIN_PATH"
           echo "KEYCHAIN_PATH=$KEYCHAIN_PATH" >> "$GITHUB_ENV"
-      - uses: actions/cache@v4
-        with:
-          path: ios/WatermarkLab/Resources/LaMa.mlpackage
-          key: lama-${{ hashFiles('models/lama.json') }}
-      - name: 准备模型和 Xcode 工程
+      - name: 生成 Xcode 工程
         run: |
           set -euo pipefail
-          python3 scripts/download_model.py
           brew install xcodegen
           xcodegen generate --spec ios/project.yml
-      - name: 执行 macOS 回归和真实模型测试
+      - name: 执行 macOS 回归测试
         run: |
           set -euo pipefail
           mkdir -p build
@@ -128,7 +124,6 @@ jobs:
             -derivedDataPath build/mac-release \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO CODE_SIGN_ENTITLEMENTS="" | tee build/macos-build.log
-          test -d build/mac-release/Build/Products/Release/WatermarkLab.app/Contents/Resources/LaMa.mlmodelc
           mkdir -p build/mac-unsigned
           ditto -c -k --keepParent build/mac-release/Build/Products/Release/WatermarkLab.app build/mac-unsigned/WatermarkLab-macOS-unsigned.zip
       - name: 归档并导出已签名 macOS PKG
@@ -142,7 +137,6 @@ jobs:
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Apple Distribution" \
             DEVELOPMENT_TEAM="$TEAM_ID" PROVISIONING_PROFILE_SPECIFIER="$PROFILE_UUID" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" | tee build/macos-archive.log
-          test -d build/WatermarkLabMac.xcarchive/Products/Applications/WatermarkLab.app/Contents/Resources/LaMa.mlmodelc
           xcodebuild -exportArchive -archivePath build/WatermarkLabMac.xcarchive \
             -exportOptionsPlist "$RUNNER_TEMP/MacExportOptions.plist" \
             -exportPath build/export | tee build/macos-export.log

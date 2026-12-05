@@ -4,7 +4,7 @@ import AVFoundation
 struct ComparisonView: View {
     let source: URL
     let result: VideoResult
-    let primarySelection: CGRect
+    let focusPoint: CGPoint
     let onSaveToPhotos: () -> Void
     let isSavingToPhotos: Bool
     let savedToPhotos: Bool
@@ -47,8 +47,8 @@ struct ComparisonView: View {
                     )
                     let zoomFactor: CGFloat = mode == .zoom ? 2.6 : 1.0
                     let zoomAnchor = UnitPoint(
-                        x: min(max(0.1, primarySelection.midX), 0.9),
-                        y: min(max(0.1, primarySelection.midY), 0.9)
+                        x: min(max(0.1, focusPoint.x), 0.9),
+                        y: min(max(0.1, focusPoint.y), 0.9)
                     )
 
                     ZStack {
@@ -71,9 +71,8 @@ struct ComparisonView: View {
                         .clipped()
 
                         if mode == .split {
-                            splitOverlay(fitRect: fitRect, containerSize: proxy.size)
+                            splitOverlay(fitRect: fitRect)
                         } else {
-                            // 任意处按住瞬切原视频
                             Color.clear
                                 .contentShape(Rectangle())
                                 .gesture(
@@ -92,7 +91,7 @@ struct ComparisonView: View {
                                     .padding(.vertical, 5)
                                     .background((holdingOriginal ? Color.orange : Color.teal).opacity(0.88), in: Capsule())
                                 Spacer()
-                                Text("\(result.width)×\(result.height) · \(result.codec.shortTitle)")
+                                Text("\(result.width)×\(result.height) · \(result.resolutionLabel)")
                                     .font(.caption2.monospacedDigit())
                                     .foregroundStyle(.white.opacity(0.85))
                                     .padding(.horizontal, 8)
@@ -179,7 +178,7 @@ struct ComparisonView: View {
                 .padding(.horizontal)
                 .padding(.bottom, 12)
             }
-            .navigationTitle("效果对比")
+            .navigationTitle("效果对比（修复片段）")
             .inlineNavigationTitleIfSupported()
             .toolbar {
                 ToolbarItem(placement: .platformTrailing) {
@@ -196,14 +195,14 @@ struct ComparisonView: View {
 
     private var statusBadgeText: String {
         switch mode {
-        case .hold: return holdingOriginal ? "原视频" : "AI 修复后"
-        case .split: return "左：原视频  |  右：AI 修复"
-        case .zoom: return holdingOriginal ? "2.6× 局部原图" : "2.6× 局部修复"
+        case .hold: return holdingOriginal ? "原视频" : (result.isDemoOutput ? "演示成片" : "AI 消除后")
+        case .split: return "左：原视频  |  右：处理后"
+        case .zoom: return holdingOriginal ? "2.6× 局部原图" : "2.6× 局部对比"
         }
     }
 
     @ViewBuilder
-    private func splitOverlay(fitRect: CGRect, containerSize: CGSize) -> some View {
+    private func splitOverlay(fitRect: CGRect) -> some View {
         let dividerX = fitRect.minX + fitRect.width * splitRatio
         ZStack {
             Rectangle()
@@ -237,7 +236,8 @@ struct ComparisonView: View {
         originalItem.reversePlaybackEndTime = CMTime(seconds: result.clipStart, preferredTimescale: 60000)
 
         let repairedItem = AVPlayerItem(url: result.url)
-        repairedItem.forwardPlaybackEndTime = CMTime(seconds: result.clipDuration, preferredTimescale: 60000)
+        repairedItem.forwardPlaybackEndTime = CMTime(seconds: result.clipStart + result.clipDuration, preferredTimescale: 60000)
+        repairedItem.reversePlaybackEndTime = CMTime(seconds: result.clipStart, preferredTimescale: 60000)
 
         originalPlayer.isMuted = true
         originalPlayer.replaceCurrentItem(with: originalItem)
@@ -247,7 +247,7 @@ struct ComparisonView: View {
             forInterval: CMTime(seconds: 0.03, preferredTimescale: 600),
             queue: .main
         ) { time in
-            let current = max(0, min(result.clipDuration, time.seconds))
+            let current = max(0, min(result.clipDuration, time.seconds - result.clipStart))
             if current.isFinite { elapsed = current }
         }
 
@@ -299,16 +299,15 @@ struct ComparisonView: View {
         originalPlayer.pause()
         repairedPlayer.pause()
         let clamped = max(0, min(max(0, result.clipDuration - 0.02), offset))
-        let repairedTarget = CMTime(seconds: clamped, preferredTimescale: 60000)
-        let originalTarget = CMTime(seconds: result.clipStart + clamped, preferredTimescale: 60000)
+        let target = CMTime(seconds: result.clipStart + clamped, preferredTimescale: 60000)
 
         let group = DispatchGroup()
         group.enter()
-        repairedPlayer.seek(to: repairedTarget, toleranceBefore: .zero, toleranceAfter: .zero) { _ in
+        repairedPlayer.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { _ in
             group.leave()
         }
         group.enter()
-        originalPlayer.seek(to: originalTarget, toleranceBefore: .zero, toleranceAfter: .zero) { _ in
+        originalPlayer.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { _ in
             group.leave()
         }
         group.notify(queue: .main) {

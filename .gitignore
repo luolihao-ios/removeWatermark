@@ -11,3 +11,5 @@ models/model-description.mlmodel
 models/package-manifest.json
 *.ipa
 *.xcresult
+backend/.env
+backend/data/

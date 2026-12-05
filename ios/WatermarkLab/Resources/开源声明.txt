@@ -1,11 +1,3 @@
-LaMa 图像修复模型
-原项目：https://github.com/advimman/lama
-作者：Roman Suvorov 等，LaMa 作者团队。
-Core ML 转换：https://github.com/john-rocky/CoreML-Models
-转换作者：Daisuke Majima（john-rocky）。
-模型来源：https://huggingface.co/mlboydaisuke/LaMa-CoreML
-固定版本：5ed76e3799ab4cad31381750d29880c267477e18
-模型描述内许可证：Apache2.0 License。
-Apache License 2.0 全文见同目录 LaMa-LICENSE.txt。
+净帧（WatermarkLab）端云协同版
 
-本 App 使用该模型逐帧处理视频，并自行实现区域裁剪、音视频编码与界面；不包含上述示例 App 的源代码。
+本客户端负责本地视频元数据解析、按需片段切片、音画同步无损拼接、效果对比回放及 StoreKit 2 内购接入；AI 目标追踪（Grounded-SAM 2）与时空背景重绘（ProPainter / DiffuEraser）通过授权的云端 API 完成，不再内置本地 Core ML 模型权重。

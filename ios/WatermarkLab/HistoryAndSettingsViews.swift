@@ -8,63 +8,48 @@ struct SettingsSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("修复参数") {
-                    Picker("样片时长", selection: $model.options.previewDuration) {
-                        Text("1 秒").tag(1.0)
-                        Text("3 秒").tag(3.0)
-                        Text("5 秒").tag(5.0)
-                    }
-                    .pickerStyle(.segmented)
+                Section("云端服务与演示模式") {
+                    Toggle("本地演示模式（仅测试切片拼接，不连后端）", isOn: $model.demoMode)
+                        .onChange(of: model.demoMode) { _, _ in model.recomputeQuote() }
 
-                    VStack(alignment: .leading, spacing: 6) {
+                    TextField("后端服务器 URL", text: $model.backendURLInput)
+                        #if !os(macOS)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        #endif
+                        .autocorrectionDisabled()
+
+                    Button {
+                        Task { await model.applyBackendURLAndTest() }
+                    } label: {
                         HStack {
-                            Text("边缘羽化强度")
+                            Text("保存地址并测试连接")
                             Spacer()
-                            Text("\(model.options.featherStrength, specifier: "%.1f")×")
-                                .monospacedDigit()
-                                .foregroundStyle(.secondary)
+                            if model.isCheckingHealth { ProgressView().controlSize(.small) }
                         }
-                        Slider(value: $model.options.featherStrength, in: 0.0...2.0, step: 0.1)
-                        Text("适当增大可减轻补丁边缘接缝，过大会使边缘轻微模糊。")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                    }
+                    .disabled(model.isCheckingHealth)
+                }
+
+                Section("切片与成本优化") {
+                    Picker("云端重绘清晰度", selection: Binding(
+                        get: { model.resolutionTier },
+                        set: { model.resolutionTier = $0; model.recomputeQuote() }
+                    )) {
+                        ForEach(ExportResolutionTier.allCases) { tier in
+                            Text(tier.title).tag(tier)
+                        }
                     }
 
-                    Toggle("静态背景抗闪烁优化", isOn: $model.options.temporalStabilization)
-                    Text("自动检测水印周围是否静止，对静态背景复用或平滑相邻帧补丁，减轻逐帧高频闪烁并提速。")
+                    Toggle("60fps 自动抽帧至 30fps（省 33% 点数）", isOn: $model.cap30FPS)
+                        .onChange(of: model.cap30FPS) { _, _ in model.recomputeQuote() }
+
+                    Text("本地仅按对话时间段切出无声短片上传，拼接时再铺回原视频完整音轨。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
 
-                Section("导出格式") {
-                    Picker("视频编码", selection: $model.options.codec) {
-                        ForEach(ExportCodec.allCases) { codec in
-                            Text(codec.title).tag(codec)
-                        }
-                    }
-                    Picker("输出画质", selection: $model.options.quality) {
-                        ForEach(ExportQuality.allCases) { quality in
-                            Text(quality.title).tag(quality)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    Text("HDR 素材会自动转换为 SDR BT.709，多声道音频自动下混为立体声 AAC。")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Section("本地 AI 模型与存储") {
-                    HStack {
-                        Text("LaMa 模型缓存")
-                        Spacer()
-                        Text(LaMaModelCache.shared.isLoaded ? "已常驻内存" : "未加载")
-                            .foregroundStyle(.secondary)
-                    }
-                    if LaMaModelCache.shared.isLoaded {
-                        Button("释放模型内存缓存") {
-                            model.releaseModelCache()
-                        }
-                    }
+                Section("本地缓存") {
                     HStack {
                         Text("本地结果与日志占用")
                         Spacer()
@@ -73,7 +58,7 @@ struct SettingsSheet: View {
                     }
                 }
             }
-            .navigationTitle("修复设置")
+            .navigationTitle("设置")
             .inlineNavigationTitleIfSupported()
             .toolbar {
                 ToolbarItem(placement: .platformTrailing) {
@@ -100,7 +85,7 @@ struct HistorySheet: View {
                     ContentUnavailableView(
                         "暂无已处理的视频",
                         systemImage: "film.stack",
-                        description: Text("修复后的视频会保存在本地“处理结果”文件夹中，可随时回看、存相册或清理。")
+                        description: Text("消除完成后的成片会保存在本地“处理结果”文件夹中，可随时回看、存相册或清理。")
                     )
                 } else {
                     List {
@@ -225,7 +210,7 @@ struct TimelineScrubberView: View {
 
     var body: some View {
         let safeDuration = max(0.05, model.duration)
-        VStack(spacing: 6) {
+        VStack(spacing: 4) {
             HStack(spacing: 8) {
                 Button {
                     model.stepPosition(by: -0.5)
@@ -239,7 +224,6 @@ struct TimelineScrubberView: View {
                 GeometryReader { proxy in
                     let width = max(1, proxy.size.width)
                     ZStack(alignment: .leading) {
-                        // 胶片缩略图条
                         HStack(spacing: 0) {
                             if model.filmstrip.isEmpty {
                                 Rectangle().fill(.secondary.opacity(0.2))
@@ -256,28 +240,16 @@ struct TimelineScrubberView: View {
                         .frame(width: width, height: 34)
                         .clipShape(RoundedRectangle(cornerRadius: 6))
 
-                        // 自定义导出区间高亮
-                        if model.useCustomRange {
-                            let sRatio = CGFloat(min(1, max(0, model.exportStart / safeDuration)))
-                            let eRatio = CGFloat(min(1, max(sRatio, model.exportEnd / safeDuration)))
-                            Rectangle()
-                                .fill(.teal.opacity(0.28))
-                                .overlay(Rectangle().stroke(.teal, lineWidth: 1.5))
-                                .frame(width: max(4, (eRatio - sRatio) * width), height: 34)
-                                .offset(x: sRatio * width)
-                        }
+                        // 待消除目标时间区间高亮
+                        let sRatio = CGFloat(min(1, max(0, model.draftStart / safeDuration)))
+                        let eRatio = CGFloat(min(1, max(sRatio, model.draftEnd / safeDuration)))
+                        let highlightColor: Color = model.exceedsMaxDuration ? .red : .teal
+                        Rectangle()
+                            .fill(highlightColor.opacity(0.28))
+                            .overlay(Rectangle().stroke(highlightColor, lineWidth: 1.5))
+                            .frame(width: max(4, (eRatio - sRatio) * width), height: 34)
+                            .offset(x: sRatio * width)
 
-                        // 选中区域生效时间段高亮条（底部细条）
-                        if let region = model.selectedRegion, region.startTime != nil || region.endTime != nil {
-                            let rs = CGFloat(min(1, max(0, (region.startTime ?? 0) / safeDuration)))
-                            let re = CGFloat(min(1, max(rs, (region.endTime ?? safeDuration) / safeDuration)))
-                            Rectangle()
-                                .fill(.orange)
-                                .frame(width: max(4, (re - rs) * width), height: 3)
-                                .offset(x: rs * width, y: 15.5)
-                        }
-
-                        // 播放指针
                         let headX = CGFloat(min(1, max(0, model.position / safeDuration))) * width
                         RoundedRectangle(cornerRadius: 1.5)
                             .fill(.white)
@@ -316,13 +288,9 @@ struct TimelineScrubberView: View {
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
                 Spacer()
-                if let region = model.selectedRegion {
-                    let sText = region.startTime.map { String(format: "%.1fs", $0) } ?? "0.0s"
-                    let eText = region.endTime.map { String(format: "%.1fs", $0) } ?? "结尾"
-                    Text("选区生效：\(sText) ~ \(eText)")
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle((region.startTime == nil && region.endTime == nil) ? Color.secondary : Color.orange)
-                }
+                Text("切片范围：\(model.draftStart, specifier: "%.1f")s ~ \(model.draftEnd, specifier: "%.1f")s")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(model.exceedsMaxDuration ? Color.red : Color.teal)
             }
         }
     }

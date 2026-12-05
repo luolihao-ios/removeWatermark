@@ -63,40 +63,4 @@ final class GeometryTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(clamped.minY, 0)
         XCTAssertLessThanOrEqual(clamped.maxY, 1)
     }
-
-    func testMergedClusterIndicesMergesNearbyAndSplitsDistant() {
-        let size = CGSize(width: 1080, height: 1920)
-        let nearA = CGRect(x: 50, y: 50, width: 80, height: 40)
-        let nearB = CGRect(x: 110, y: 60, width: 80, height: 40)
-        let farC = CGRect(x: 820, y: 1700, width: 160, height: 60)
-        let clusters = FrameGeometry.mergedClusterIndices(for: [nearA, nearB, farC], size: size)
-        XCTAssertEqual(clusters.count, 2)
-        XCTAssertTrue(clusters.contains([0, 1]) || clusters.contains([1, 0]))
-        XCTAssertTrue(clusters.contains([2]))
-    }
-
-    func testTileContextRectsSplitsWideBannerAndKeepsNormalSingle() {
-        let size = CGSize(width: 1080, height: 1920)
-        let normal = CGRect(x: 700, y: 1600, width: 220, height: 100)
-        XCTAssertEqual(FrameGeometry.tileContextRects(for: normal, size: size).count, 1)
-
-        let wide = CGRect(x: 40, y: 120, width: 1000, height: 90)
-        let tiles = FrameGeometry.tileContextRects(for: wide, size: size)
-        XCTAssertGreaterThan(tiles.count, 1)
-        XCTAssertEqual(tiles.first?.mask.minX ?? -1, wide.minX, accuracy: 0.5)
-        XCTAssertEqual(tiles.last?.mask.maxX ?? -1, wide.maxX, accuracy: 0.5)
-    }
-
-    func testRegionTimeRangeActivation() {
-        let region = WatermarkRegion(
-            rect: CGRect(x: 0.1, y: 0.1, width: 0.2, height: 0.2),
-            startTime: 1.5,
-            endTime: 4.0
-        )
-        XCTAssertFalse(region.isActive(at: 1.0))
-        XCTAssertTrue(region.isActive(at: 1.5))
-        XCTAssertTrue(region.isActive(at: 3.2))
-        XCTAssertTrue(region.isActive(at: 4.0))
-        XCTAssertFalse(region.isActive(at: 4.5))
-    }
 }

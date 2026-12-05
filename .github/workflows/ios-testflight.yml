@@ -24,13 +24,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: 检查环境与 Python 回归测试
+      - name: 检查环境与 Python / 后端回归测试
         run: |
           set -euo pipefail
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
-          python3 -m pip install -r requirements-release.txt
+          python3 -m pip install -r requirements-release.txt -r backend/requirements.txt
           python3 -m unittest discover -s tests -v
+          python3 -m unittest discover -s backend/tests -v
           echo "准备构建 0.1.0 (${BUILD_NUMBER})，Bundle ID: ${BUNDLE_ID}（此工作流不连接 App Store Connect）。"
       - name: 安装并校验签名材料
         env:
@@ -56,7 +57,6 @@ jobs:
           security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
           security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
           security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-          # 新生成的临时密码通过 GITHUB_ENV 读取，原证书密码不会进入日志。
           IMPORT_CERTIFICATE_PASSWORD=$(python3 - <<'PY'
           import os
           lines = open(os.environ['GITHUB_ENV']).read().splitlines()
@@ -67,17 +67,12 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
           security list-keychains -d user -s "$KEYCHAIN_PATH"
           echo "KEYCHAIN_PATH=$KEYCHAIN_PATH" >> "$GITHUB_ENV"
-      - uses: actions/cache@v4
-        with:
-          path: ios/WatermarkLab/Resources/LaMa.mlpackage
-          key: lama-${{ hashFiles('models/lama.json') }}
-      - name: 准备模型和 Xcode 工程
+      - name: 生成 Xcode 工程
         run: |
           set -euo pipefail
-          python3 scripts/download_model.py
           brew install xcodegen
           xcodegen generate --spec ios/project.yml
-      - name: 执行 iOS 回归和真实模型测试
+      - name: 执行 iOS 回归测试
         run: |
           set -euo pipefail
           mkdir -p build
@@ -103,7 +98,6 @@ jobs:
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Apple Distribution" \
             DEVELOPMENT_TEAM="$TEAM_ID" PROVISIONING_PROFILE_SPECIFIER="$PROFILE_UUID" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" | tee build/archive.log
-          test -d build/WatermarkLab.xcarchive/Products/Applications/WatermarkLab.app/LaMa.mlmodelc
           xcodebuild -exportArchive -archivePath build/WatermarkLab.xcarchive \
             -exportOptionsPlist "$RUNNER_TEMP/WatermarkExportOptions.plist" \
             -exportPath build/export | tee build/export.log

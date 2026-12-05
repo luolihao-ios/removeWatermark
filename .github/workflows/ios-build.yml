@@ -1,4 +1,4 @@
-name: iOS 离线视频验证版
+name: iOS 端云版构建验证
 
 on:
   workflow_dispatch:
@@ -20,16 +20,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: 下载脚本回归测试
+      - name: 脚本与后端回归测试
         run: |
-          python3 -m pip install -r requirements-release.txt
+          python3 -m pip install -r requirements-release.txt -r backend/requirements.txt
           python3 -m unittest discover -s tests -v
-      - uses: actions/cache@v4
-        with:
-          path: ios/WatermarkLab/Resources/LaMa.mlpackage
-          key: lama-${{ hashFiles('models/lama.json') }}
-      - name: 下载并校验真实模型
-        run: python3 scripts/download_model.py
+          python3 -m unittest discover -s backend/tests -v
       - name: 安装 XcodeGen 并生成工程
         run: |
           brew install xcodegen
@@ -49,7 +44,7 @@ jobs:
               output.write(f"SIMULATOR_ID={phone['udid']}\n")
           print(runtime, phone['name'], phone['udid'])
           PY
-      - name: 模拟器测试（含真实模型推理）
+      - name: 模拟器测试
         run: |
           set -o pipefail
           xcodebuild test -project ios/WatermarkLab.xcodeproj -scheme WatermarkLab \
@@ -68,7 +63,6 @@ jobs:
         run: |
           mkdir -p build/ipa/Payload
           cp -R build/device/Build/Products/Release-iphoneos/WatermarkLab.app build/ipa/Payload/
-          test -d build/ipa/Payload/WatermarkLab.app/LaMa.mlmodelc
           cd build/ipa
           zip -qry ../WatermarkLab-unsigned.ipa Payload
       - name: 保存 IPA
