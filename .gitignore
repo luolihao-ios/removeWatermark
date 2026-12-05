@@ -13,3 +13,4 @@ models/package-manifest.json
 *.xcresult
 backend/.env
 backend/data/
+data/

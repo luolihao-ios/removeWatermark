@@ -42,7 +42,7 @@ final class VideoEditorModel: ObservableObject {
 
     // 账号、点数与内购
     @Published var wallet: UserWallet?
-    @Published var catalog: [IAPProductCatalogItem] = Self.defaultCatalog
+    @Published var catalog: [IAPProductCatalogItem] = VideoEditorModel.defaultCatalog
     @Published var backendURLInput: String = ""
     @Published var demoMode: Bool {
         didSet { UserDefaults.standard.set(demoMode, forKey: "watermarklab.demoMode") }
