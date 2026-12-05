@@ -66,7 +66,7 @@ enum VideoClipService {
 
     private static func evenSize(_ size: CGSize, maxLongSide: CGFloat? = nil) -> CGSize {
         var w = max(2, size.width)
-        var h = max(2, size: size.height)
+        var h = max(2, size.height)
         if let maxLongSide, max(w, h) > maxLongSide {
             let ratio = maxLongSide / max(w, h)
             w *= ratio
