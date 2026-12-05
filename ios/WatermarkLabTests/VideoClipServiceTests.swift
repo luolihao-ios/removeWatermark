@@ -85,7 +85,9 @@ final class VideoClipServiceTests: XCTestCase {
         let aTrack = try XCTUnwrap(comp.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid))
         let vTracks = try await videoAsset.loadTracks(withMediaType: .video)
         let aTracks = try await audioAsset.loadTracks(withMediaType: .audio)
-        try vTrack.insertTimeRange(CMTimeRange(start: .zero, duration: dur), of: XCTUnwrap(vTracks.first), at: .zero)
+        let srcVTrack = try XCTUnwrap(vTracks.first)
+        vTrack.preferredTransform = try await srcVTrack.load(.preferredTransform)
+        try vTrack.insertTimeRange(CMTimeRange(start: .zero, duration: dur), of: srcVTrack, at: .zero)
         try aTrack.insertTimeRange(CMTimeRange(start: .zero, duration: dur), of: XCTUnwrap(aTracks.first), at: .zero)
 
         let muxedURL = file()
