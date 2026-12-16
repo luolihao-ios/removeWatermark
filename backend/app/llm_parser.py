@@ -149,7 +149,11 @@ async def parse_removal_intent(
     tap_x: Optional[float] = None,
     tap_y: Optional[float] = None,
 ) -> ParsedIntent:
-    if not settings.openai_api_key or settings.mock_mode:
+    llm_api_key = settings.openai_api_key or settings.ark_api_key
+    llm_base_url = settings.openai_base_url if settings.openai_api_key else settings.ark_base_url
+    llm_model = settings.openai_model if settings.openai_api_key else settings.ark_llm_model
+
+    if not llm_api_key or settings.mock_mode:
         return fallback_parse_intent(prompt, video_duration, current_position, tap_x, tap_y)
 
     tools = [
@@ -179,10 +183,10 @@ async def parse_removal_intent(
     try:
         async with httpx.AsyncClient(timeout=20.0) as client:
             resp = await client.post(
-                f'{settings.openai_base_url}/chat/completions',
-                headers={'Authorization': f'Bearer {settings.openai_api_key}'},
+                f'{llm_base_url}/chat/completions',
+                headers={'Authorization': f'Bearer {llm_api_key}'},
                 json={
-                    'model': settings.openai_model,
+                    'model': llm_model,
                     'messages': [
                         {'role': 'system', 'content': 'You extract video object removal parameters using the provided function.'},
                         {'role': 'user', 'content': user_ctx},

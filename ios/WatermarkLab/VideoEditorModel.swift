@@ -30,11 +30,11 @@ final class VideoEditorModel: ObservableObject {
     // 对话式意图与时间段
     @Published var promptInput = ""
     @Published var messages: [ChatMessage] = [
-        ChatMessage(isUser: false, text: "导入视频后，告诉我你想去掉哪几秒里的什么物体，例如：「把第 3 秒到第 8 秒后面的路人去掉」。")
+        ChatMessage(isUser: false, text: "导入视频后，告诉我你想去掉哪几秒的水印或字幕，例如：「把第 0 秒到第 5 秒的滚动水印去掉」或「去掉第 3 秒到第 8 秒底部字幕」。")
     ]
     @Published var draftStart: Double = 0
     @Published var draftEnd: Double = 5
-    @Published var draftTarget = "watermark or unwanted object"
+    @Published var draftTarget = "文字水印或字幕"
     @Published var tapPoint: CGPoint?
     @Published var resolutionTier: ExportResolutionTier = .hd1080p
     @Published var cap30FPS: Bool = true
@@ -460,7 +460,7 @@ final class VideoEditorModel: ObservableObject {
                                 self?.stageMessage = job.stageMessage
                                 self?.progressFraction = max(0.3, min(0.85, 0.25 + job.progress * 0.6))
                             }
-                            try await Task.sleep(nanoseconds: 800_000_000)
+                            try await Task.sleep(nanoseconds: 2_500_000_000)
                             job = try await api.getJob(id: job.id)
                         }
 

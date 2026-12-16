@@ -32,7 +32,7 @@ jobs:
           python3 -m pip install -r requirements-release.txt -r backend/requirements.txt
           python3 -m unittest discover -s tests -v
           python3 -m unittest discover -s backend/tests -v
-          echo "准备构建 0.1.0 (${BUILD_NUMBER})，Bundle ID: ${BUNDLE_ID}（此工作流不连接 App Store Connect）。"
+          echo "准备构建 0.2.0 (${BUILD_NUMBER})，Bundle ID: ${BUNDLE_ID}（此工作流不连接 App Store Connect）。"
       - name: 安装并校验签名材料
         env:
           CERTIFICATE_BASE64: ${{ secrets.IOS_SIGNING_CERTIFICATE_BASE64 }}

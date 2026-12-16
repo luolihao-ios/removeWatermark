@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import json
 from pathlib import Path
@@ -6,6 +7,7 @@ import tempfile
 import time
 import unittest
 
+import httpx
 from fastapi.testclient import TestClient
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
@@ -15,6 +17,8 @@ if str(BACKEND_ROOT) not in sys.path:
 from app.config import Settings
 from app.fal_provider import MockVisionProvider, VisionProvider
 from app.main import create_app
+from app.mediakit_provider import MediaKitVisionProvider
+from app.storage import StorageService
 
 
 def _make_jws(payload: dict) -> str:
@@ -248,6 +252,84 @@ class BackendTests(unittest.TestCase):
                 me_after = client.get('/v1/me', headers=headers).json()
                 self.assertEqual(me_after['credits_balance'], 110)
                 self.assertFalse(me_after['is_pro'])
+
+    def test_mediakit_provider_upload_submit_poll_and_download(self):
+        seen_requests = []
+        poll_count = {'n': 0}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen_requests.append((request.method, str(request.url), dict(request.headers)))
+            path = request.url.path
+            if path == '/api/v1/tools-sync/request-media-upload-url':
+                self.assertEqual(request.headers.get('x-amk-task-source'), 'cli')
+                return httpx.Response(200, json={
+                    'success': True,
+                    'result': {
+                        'file_id': 'mediakit://fake-file-id-123',
+                        'method': 'PUT',
+                        'upload_url': 'https://upload.example/object',
+                        'upload_headers': [],
+                    },
+                })
+            if str(request.url) == 'https://upload.example/object':
+                self.assertEqual(request.content, b'RAW-CLIP-MP4')
+                return httpx.Response(200, text='OK')
+            if path == '/api/v1/tools/erase-video-subtitle-pro':
+                body = json.loads(request.content.decode('utf-8'))
+                self.assertEqual(body['video_url'], 'mediakit://fake-file-id-123')
+                self.assertEqual(body['mode'], 'Text')
+                self.assertEqual(body['model_version'], 'v5')
+                self.assertEqual(len(body['erase_ratio_location']), 1)
+                return httpx.Response(200, json={'success': True, 'task_id': 'amk-task-999'})
+            if path == '/api/v1/tasks/amk-task-999':
+                poll_count['n'] += 1
+                if poll_count['n'] == 1:
+                    return httpx.Response(200, json={'status': 'running', 'task_id': 'amk-task-999'})
+                return httpx.Response(200, json={
+                    'status': 'completed',
+                    'task_id': 'amk-task-999',
+                    'result': {'video_url': 'https://cdn.example/cleaned.mp4', 'duration': 5.0},
+                })
+            if str(request.url) == 'https://cdn.example/cleaned.mp4':
+                return httpx.Response(200, content=b'CLEANED-MP4-BYTES')
+            return httpx.Response(404)
+
+        transport = httpx.MockTransport(handler)
+        with tempfile.TemporaryDirectory() as tmp:
+            settings = Settings(
+                mock_mode=False,
+                database_path=Path(tmp) / 'test.db',
+                local_storage_dir=Path(tmp) / 'storage',
+                mediakit_api_key='test-mk-key',
+            )
+            storage = StorageService(settings)
+            storage.write_local_bytes('uploads/u1/clip.mp4', b'RAW-CLIP-MP4')
+
+            provider = MediaKitVisionProvider(
+                settings,
+                poll_interval_seconds=0.01,
+                max_poll_attempts=5,
+                client_factory=lambda: httpx.AsyncClient(transport=transport),
+            )
+            stages = []
+
+            async def _on_stage(s, m, p):
+                stages.append((s, m, p))
+
+            out_url = asyncio.run(provider.remove_target(
+                job_id='job_mk_1',
+                input_object_key='uploads/u1/clip.mp4',
+                input_url='http://127.0.0.1:8000/v1/storage/local/uploads/u1/clip.mp4',
+                target='watermark logo',
+                tap_x=0.85,
+                tap_y=0.90,
+                base_url='http://127.0.0.1:8000',
+                storage=storage,
+                on_stage=_on_stage,
+            ))
+            self.assertEqual(out_url, 'http://127.0.0.1:8000/v1/storage/local/results/job_mk_1.mp4')
+            self.assertEqual(storage.read_local_bytes('results/job_mk_1.mp4'), b'CLEANED-MP4-BYTES')
+            self.assertGreaterEqual(len(stages), 3)
 
 
 if __name__ == '__main__':

@@ -13,6 +13,7 @@ from .config import Settings
 from .database import Database
 from .fal_provider import FalVisionProvider, MockVisionProvider, VisionProvider
 from .llm_parser import parse_removal_intent
+from .mediakit_provider import MediaKitVisionProvider
 from .models import (
     AnonymousAuthRequest,
     AppleWebhookRequest,
@@ -31,6 +32,14 @@ from .models import (
 from .storage import StorageService
 
 
+def _resolve_vision_provider(cfg: Settings) -> VisionProvider:
+    if cfg.mock_mode:
+        return MockVisionProvider()
+    if cfg.mediakit_api_key:
+        return MediaKitVisionProvider(cfg)
+    return FalVisionProvider(cfg)
+
+
 def create_app(
     settings: Optional[Settings] = None,
     vision_provider: Optional[VisionProvider] = None,
@@ -38,7 +47,7 @@ def create_app(
     cfg = settings or Settings.from_env()
     db = Database(cfg.database_path)
     storage = StorageService(cfg)
-    provider = vision_provider or (MockVisionProvider() if cfg.mock_mode else FalVisionProvider(cfg))
+    provider = vision_provider or _resolve_vision_provider(cfg)
     active_tasks: set[asyncio.Task] = set()
 
     @asynccontextmanager
@@ -78,6 +87,7 @@ def create_app(
         return {
             'status': 'ok',
             'mock_mode': cfg.mock_mode,
+            'vision_provider': type(provider).__name__,
             'r2_enabled': storage.use_r2,
         }
 

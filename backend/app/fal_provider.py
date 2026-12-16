@@ -103,28 +103,50 @@ class FalVisionProvider(VisionProvider):
             raise RuntimeError('未配置 FAL_KEY，无法调用云端 GPU API')
 
         async with httpx.AsyncClient(timeout=120.0) as client:
-            await on_stage('segmenting', f'Grounded-SAM 2 正在自动追踪「{target}」…', 0.32)
-            sam_payload: dict = {'video_url': input_url, 'prompt': target}
-            if tap_x is not None and tap_y is not None:
-                sam_payload['point_prompts'] = [{'x': tap_x, 'y': tap_y, 'label': 1}]
-            sam_result = await self._run_queue(client, self.settings.fal_sam2_model, sam_payload)
-            mask_url = (
-                sam_result.get('mask_video', {}).get('url')
-                or sam_result.get('video', {}).get('url')
-                or sam_result.get('mask_url')
-            )
-            if not mask_url:
-                raise RuntimeError('Grounded-SAM 2 未返回有效遮罩视频')
+            model_id = self.settings.fal_inpaint_model or 'fal-ai/void-video-inpainting'
+            if 'void-video-inpainting' in model_id:
+                await on_stage('segmenting', f'VOID + SAM3 正在自动追踪「{target}」并生成时空遮罩…', 0.35)
+                payload: dict = {
+                    'video_url': input_url,
+                    'mask_prompt': target,
+                    'prompt': 'clean natural background seamlessly restored without the removed object',
+                    'enable_pass2_refinement': False,
+                }
+                await on_stage('inpainting', 'VOID 正在进行时空一致视频无痕重绘…', 0.65)
+                inpaint_result = await self._run_queue(client, model_id, payload)
+                out_video_url = inpaint_result.get('video', {}).get('url') or inpaint_result.get('url')
+            elif 'bria_video_eraser' in model_id:
+                await on_stage('inpainting', f'Bria Video Eraser 正在消除「{target}」…', 0.55)
+                inpaint_result = await self._run_queue(
+                    client,
+                    model_id,
+                    {'video_url': input_url, 'prompt': target},
+                )
+                out_video_url = inpaint_result.get('video', {}).get('url') or inpaint_result.get('url')
+            else:
+                await on_stage('segmenting', f'Grounded-SAM 2 正在自动追踪「{target}」…', 0.32)
+                sam_payload: dict = {'video_url': input_url, 'prompt': target}
+                if tap_x is not None and tap_y is not None:
+                    sam_payload['point_prompts'] = [{'x': tap_x, 'y': tap_y, 'label': 1}]
+                sam_result = await self._run_queue(client, self.settings.fal_sam2_model, sam_payload)
+                mask_url = (
+                    sam_result.get('mask_video', {}).get('url')
+                    or sam_result.get('video', {}).get('url')
+                    or sam_result.get('mask_url')
+                )
+                if not mask_url:
+                    raise RuntimeError('Grounded-SAM 2 未返回有效遮罩视频')
 
-            await on_stage('inpainting', 'ProPainter 正在结合前后帧光流无痕重绘…', 0.68)
-            inpaint_result = await self._run_queue(
-                client,
-                self.settings.fal_inpaint_model,
-                {'video_url': input_url, 'mask_url': mask_url},
-            )
-            out_video_url = inpaint_result.get('video', {}).get('url') or inpaint_result.get('url')
+                await on_stage('inpainting', '云端视频重绘模型正在无痕补全背景…', 0.68)
+                inpaint_result = await self._run_queue(
+                    client,
+                    model_id,
+                    {'video_url': input_url, 'mask_url': mask_url},
+                )
+                out_video_url = inpaint_result.get('video', {}).get('url') or inpaint_result.get('url')
+
             if not out_video_url:
-                raise RuntimeError('ProPainter 未返回修复视频地址')
+                raise RuntimeError('云端视觉模型未返回修复视频地址')
 
             dl = await client.get(out_video_url)
             dl.raise_for_status()

@@ -96,9 +96,9 @@ enum CloudPipelineStage: String, Sendable {
         switch self {
         case .idle: return "准备就绪"
         case .slicing: return "1/5 本地按需切片（剥离音轨省流量）…"
-        case .uploading: return "2/5 上传切片至云端对象存储…"
-        case .segmenting: return "3/5 Grounded-SAM 2 自动追踪目标…"
-        case .inpainting: return "4/5 ProPainter 时空一致无痕重绘…"
+        case .uploading: return "2/5 直传切片至火山引擎云端…"
+        case .segmenting: return "3/5 豆包 AI 解析目标并提交火山引擎…"
+        case .inpainting: return "4/5 火山引擎 AI MediaKit v5 无痕重绘…"
         case .downloading: return "5/5 下载修复片段并本地无缝拼接…"
         case .stitching: return "5/5 合并原片音轨并导出成片…"
         }

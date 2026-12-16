@@ -1,0 +1,29 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "jingzhen-edge-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-16",
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "vars": {
+    "ARK_BASE_URL": "https://ark.cn-beijing.volces.com/api/v3",
+    "ARK_LLM_MODEL": "doubao-seed-2-1-turbo-260628",
+    "MEDIAKIT_BASE_URL": "https://mediakit.cn-beijing.volces.com",
+    "MEDIAKIT_ERASE_MODEL_VERSION": "v5",
+    "MEDIAKIT_OUTPUT_ENCODE_MODE": "Quality",
+    "APPLE_BUNDLE_ID": "com.luolihao.watermarklab",
+    "APPLE_SHARED_ENV": "Sandbox",
+    "DAILY_GLOBAL_JOB_LIMIT": "60"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "jingzhen-edge-db",
+      "database_id": "303fc707-3df1-402e-a699-e6a34e39f85d"
+    }
+  ]
+}

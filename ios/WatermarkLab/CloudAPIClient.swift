@@ -13,8 +13,14 @@ actor CloudAPIClient {
         self.session = session
     }
 
+    private static let defaultProductionBaseURL = "https://jingzhen-edge-api.luolihao1234.workers.dev"
+
     var baseURLString: String {
-        defaults.string(forKey: Self.baseURLKey) ?? "http://127.0.0.1:8000"
+        let saved = defaults.string(forKey: Self.baseURLKey)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let saved, !saved.isEmpty, saved != "http://127.0.0.1:8000" {
+            return saved
+        }
+        return Self.defaultProductionBaseURL
     }
 
     func setBaseURL(_ raw: String) {
