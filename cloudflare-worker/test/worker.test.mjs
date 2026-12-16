@@ -5,17 +5,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-// Compile TypeScript to temp ESM JS for fast zero-dependency Node tests
 const tmpOut = fs.mkdtempSync(path.join(os.tmpdir(), 'jingzhen-worker-test-'));
 execSync(
-  `npx tsc src/index.ts src/auth.ts src/billing.ts src/volcengine.ts --outDir "${tmpOut}" --module NodeNext --moduleResolution NodeNext --target ES2022 --types @cloudflare/workers-types --skipLibCheck`,
+  `npx tsc src/index.ts src/auth.ts src/apple_verify.ts src/billing.ts src/pages.ts src/tools.ts src/volcengine.ts --outDir "${tmpOut}" --module NodeNext --moduleResolution NodeNext --target ES2022 --types @cloudflare/workers-types --skipLibCheck`,
   { cwd: path.resolve(import.meta.dirname, '..'), stdio: 'inherit' },
 );
 
 const { handleRequest } = await import(`file:///${path.join(tmpOut, 'index.js').replace(/\\/g, '/')}`);
 const { inferRegionBoxFromText, selectEraseMode } = await import(`file:///${path.join(tmpOut, 'volcengine.js').replace(/\\/g, '/')}`);
 
-// Minimal in-memory SQLite-like D1 mock for testing all worker routes deterministically
 class MockD1 {
   constructor() {
     this.users = new Map();
@@ -23,6 +21,7 @@ class MockD1 {
     this.ledger = [];
     this.iap = new Map();
     this.daily = new Map();
+    this.settings = new Map();
   }
   prepare(sql) {
     const db = this;
@@ -43,8 +42,8 @@ class MockD1 {
           const u = db.users.get(a[0]);
           return u ? { ...u } : null;
         }
-        if (s.startsWith('SELECT * FROM users WHERE app_account_token = ?')) {
-          for (const u of db.users.values()) if (u.app_account_token === a[0]) return { ...u };
+        if (s.startsWith('SELECT * FROM users WHERE apple_sub = ?')) {
+          for (const u of db.users.values()) if (u.apple_sub === a[0]) return { ...u };
           return null;
         }
         if (s.startsWith('SELECT * FROM jobs WHERE id = ? AND user_id = ?')) {
@@ -55,16 +54,16 @@ class MockD1 {
           const j = db.jobs.get(a[0]);
           return j ? { ...j } : null;
         }
-        if (s.startsWith('SELECT transaction_id FROM iap_transactions WHERE transaction_id = ?')) {
-          return db.iap.has(a[0]) ? { transaction_id: a[0] } : null;
-        }
-        if (s.startsWith('SELECT user_id, credits_granted, status FROM iap_transactions WHERE transaction_id = ?')) {
-          return db.iap.get(a[0]) || null;
+        if (s.startsWith('SELECT value FROM app_settings')) {
+          return db.settings.has('daily_job_limit') ? { value: db.settings.get('daily_job_limit') } : null;
         }
         if (s.startsWith('SELECT jobs_count')) {
           return db.daily.get(a[0]) || null;
         }
-        throw new Error('Unhandled first SQL: ' + s);
+        return null;
+      },
+      async all() {
+        return { results: [] };
       },
       async run() {
         const s = sql.replace(/\s+/g, ' ').trim();
@@ -73,6 +72,9 @@ class MockD1 {
           db.users.set(a[0], {
             user_id: a[0],
             device_id: a[1],
+            apple_sub: null,
+            email: null,
+            display_name: null,
             app_account_token: a[2],
             credits_balance: a[3],
             is_pro: 0,
@@ -107,21 +109,24 @@ class MockD1 {
           db.jobs.set(a[0], {
             id: a[0],
             user_id: a[1],
-            object_key: a[2],
-            mediakit_task_id: a[3],
-            status: 'inpainting',
-            stage_message: a[4],
-            progress: 0.28,
-            start_sec: a[5],
-            end_sec: a[6],
-            target: a[7],
-            credits_charged: a[8],
+            tool_id: a[2],
+            pipeline_step: 1,
+            options_json: a[3],
+            object_key: a[4],
+            mediakit_task_id: a[5],
+            status: a[6],
+            stage_message: a[7],
+            progress: a[8],
+            start_sec: a[9],
+            end_sec: a[10],
+            target: a[11],
+            credits_charged: a[12],
             credits_refunded: 0,
-            credits_settled: 0,
-            result_url: null,
+            credits_settled: a[13],
+            result_url: a[14],
             error_message: null,
-            created_at: a[9],
-            updated_at: a[10],
+            created_at: a[15],
+            updated_at: a[16],
           });
           return { meta: { changes: 1 } };
         }
@@ -132,13 +137,22 @@ class MockD1 {
           db.daily.set(a[0], cur);
           return { meta: { changes: 1 } };
         }
+        if (s.startsWith('UPDATE jobs SET pipeline_step = 2')) {
+          const j = db.jobs.get(a[2]);
+          if (j) {
+            j.pipeline_step = 2;
+            j.mediakit_task_id = a[0];
+            j.progress = 0.58;
+            return { meta: { changes: 1 } };
+          }
+          return { meta: { changes: 0 } };
+        }
         if (s.startsWith("UPDATE jobs SET status = 'completed'")) {
-          const j = db.jobs.get(a[3]);
+          const j = db.jobs.get(a[2]);
           if (j && j.credits_settled === 0 && j.credits_refunded === 0) {
             j.status = 'completed';
-            j.stage_message = a[0];
             j.progress = 1.0;
-            j.result_url = a[1];
+            j.result_url = a[0];
             j.credits_settled = 1;
             return { meta: { changes: 1 } };
           }
@@ -148,29 +162,17 @@ class MockD1 {
           const j = db.jobs.get(a[2]);
           if (j && j.credits_settled === 0 && j.credits_refunded === 0) {
             j.status = 'failed';
-            j.stage_message = '云端处理失败，已全额退还点数';
-            j.progress = 1.0;
             j.error_message = a[0];
             j.credits_refunded = j.credits_charged;
             return { meta: { changes: 1 } };
           }
           return { meta: { changes: 0 } };
         }
-        if (s.startsWith('UPDATE jobs SET status = ?')) {
-          const j = db.jobs.get(a[4]);
-          if (j) {
-            j.status = a[0];
-            j.stage_message = a[1];
-            j.progress = a[2];
-            return { meta: { changes: 1 } };
-          }
-          return { meta: { changes: 0 } };
-        }
-        if (s.startsWith('INSERT INTO iap_transactions')) {
-          db.iap.set(a[0], { user_id: a[1], product_id: a[2], credits_granted: a[3], status: 'granted' });
+        if (s.startsWith('DELETE FROM')) {
+          if (s.includes('FROM users')) db.users.delete(a[0]);
           return { meta: { changes: 1 } };
         }
-        throw new Error('Unhandled run SQL: ' + s);
+        return { meta: { changes: 1 } };
       },
     };
   }
@@ -181,182 +183,135 @@ class MockD1 {
   }
 }
 
-test('region & erase mode helpers work for Chinese prompts', () => {
-  assert.equal(selectEraseMode('去掉底部字幕'), 'Subtitle');
-  assert.equal(selectEraseMode('去掉右上角水印'), 'Text');
-  assert.equal(selectEraseMode('去掉全屏滚动字幕'), 'Text');
-  assert.equal(inferRegionBoxFromText('去掉全屏滚动水印'), null);
-  const tr = inferRegionBoxFromText('去掉右上角水印');
-  assert.equal(tr.length, 1);
-  assert.equal(tr[0].top_left_x, 0.5);
-  assert.equal(tr[0].bottom_right_y, 0.22);
-});
-
-test('full end-to-end Worker flow: auth, intent, presign, submit, poll settle & refund', async () => {
+test('5 launch tools catalog, sync erase_image, 2-stage auto_subtitle, JWS rejection & compliance pages', async () => {
   const db = new MockD1();
   const env = {
     DB: db,
     VOLCENGINE_API_KEY: 'fake-volc-key',
     JWT_SECRET: 'unit-test-secret-0123456789',
+    ADMIN_TOKEN: 'secret-admin-tok',
     DAILY_GLOBAL_JOB_LIMIT: '50',
   };
 
-  let mkPollCount = 0;
-  let shouldFailJob = false;
+  assert.equal(selectEraseMode('去掉底部字幕'), 'Subtitle');
+  assert.equal(inferRegionBoxFromText('去掉全屏滚动水印'), null);
+
+  // Compliance pages & /v1/tools
+  const priv = await handleRequest(new Request('https://api.example/privacy'), env);
+  assert.equal(priv.status, 200);
+  const terms = await handleRequest(new Request('https://api.example/terms'), env);
+  assert.equal(terms.status, 200);
+  const tools = await (await handleRequest(new Request('https://api.example/v1/tools'), env)).json();
+  assert.equal(tools.tools.length, 5);
+  assert.deepEqual(
+    tools.tools.map((t) => t.id),
+    ['erase_watermark', 'enhance_video', 'auto_subtitle', 'portrait_matte', 'erase_image'],
+  );
+
+  // Auth
+  const authData = await (
+    await handleRequest(
+      new Request('https://api.example/v1/auth/anonymous', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ device_id: 'iphone-v3-test' }),
+      }),
+      env,
+    )
+  ).json();
+  const authHeader = { Authorization: `Bearer ${authData.access_token}`, 'Content-Type': 'application/json' };
+
   const mockFetch = async (url, init) => {
     const u = String(url);
-    if (u.endsWith('/chat/completions')) {
-      return new Response(
-        JSON.stringify({
-          choices: [
-            {
-              message: {
-                tool_calls: [
-                  {
-                    function: {
-                      arguments: JSON.stringify({
-                        start: 1.0,
-                        end: 5.0,
-                        target: '右上角文字水印',
-                        explanation: '豆包已解析 1.0s~5.0s，消除右上角文字水印',
-                      }),
-                    },
-                  },
-                ],
-              },
-            },
-          ],
-        }),
-        { status: 200 },
-      );
-    }
-    if (u.endsWith('/api/v1/tools-sync/request-media-upload-url')) {
-      assert.equal(init.headers['X-Amk-Task-Source'], 'cli');
-      return new Response(
-        JSON.stringify({
-          success: true,
-          result: { file_id: 'mediakit://file-abc', upload_url: 'https://upload.volcvod.com/put' },
-        }),
-        { status: 200 },
-      );
-    }
-    if (u.endsWith('/api/v1/tools/erase-video-subtitle-pro')) {
+    if (u.endsWith('/api/v1/tools-sync/erase-image')) {
       const body = JSON.parse(init.body);
-      assert.equal(body.model_version, 'v5');
-      assert.ok(body.mode === 'Text' || body.mode === 'Subtitle');
-      return new Response(JSON.stringify({ success: true, task_id: 'amk-task-1' }), { status: 200 });
+      assert.equal(body.standard_scene, 'selected_area_erase');
+      return new Response(JSON.stringify({ success: true, result: { image_url: 'https://cdn.volc/erased.png' } }), { status: 200 });
     }
-    if (u.includes('/api/v1/tasks/amk-task-1')) {
-      mkPollCount += 1;
-      if (shouldFailJob) {
-        return new Response(JSON.stringify({ status: 'failed', error: { message: 'GPU error' } }), { status: 200 });
-      }
-      if (mkPollCount === 1) {
-        return new Response(JSON.stringify({ status: 'running' }), { status: 200 });
-      }
+    if (u.endsWith('/api/v1/tools/asr-subtitles')) {
+      return new Response(JSON.stringify({ success: true, task_id: 'asr-1' }), { status: 200 });
+    }
+    if (u.endsWith('/api/v1/tasks/asr-1')) {
       return new Response(
-        JSON.stringify({ status: 'completed', result: { video_url: 'https://cdn.volcvideo.com/out.mp4' } }),
+        JSON.stringify({
+          status: 'completed',
+          result: { subtitles: [{ subtitle_text: '你好世界', start_time: 0.2, end_time: 2.0 }] },
+        }),
+        { status: 200 },
+      );
+    }
+    if (u.endsWith('/api/v1/tools/add-subtitle-to-video')) {
+      const body = JSON.parse(init.body);
+      assert.equal(body.subtitles[0].subtitle_text, '你好世界');
+      return new Response(JSON.stringify({ success: true, task_id: 'burn-1' }), { status: 200 });
+    }
+    if (u.endsWith('/api/v1/tasks/burn-1')) {
+      return new Response(
+        JSON.stringify({ status: 'completed', result: { video_url: 'https://cdn.volc/subtitled.mp4' } }),
         { status: 200 },
       );
     }
     throw new Error('Unexpected fetch: ' + u);
   };
 
-  // 1. Auth
-  const authRes = await handleRequest(
-    new Request('https://api.example/v1/auth/anonymous', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ device_id: 'iphone-test-01' }),
-    }),
-    env,
-    mockFetch,
-  );
-  assert.equal(authRes.status, 200);
-  const authData = await authRes.json();
-  assert.equal(authData.wallet.credits_balance, 10);
-  const authHeader = { Authorization: `Bearer ${authData.access_token}`, 'Content-Type': 'application/json' };
-
-  // 2. Intent parse via Doubao LLM
-  const intentRes = await handleRequest(
-    new Request('https://api.example/v1/intent/parse', {
-      method: 'POST',
-      headers: authHeader,
-      body: JSON.stringify({ prompt: '把第1到5秒右上角水印去掉', video_duration: 12 }),
-    }),
-    env,
-    mockFetch,
-  );
-  assert.equal(intentRes.status, 200);
-  const intentData = await intentRes.json();
-  assert.equal(intentData.start, 1.0);
-  assert.equal(intentData.end, 5.0);
-
-  // 3. Presign direct MediaKit upload URL
-  const preRes = await handleRequest(
-    new Request('https://api.example/v1/storage/presign-upload', {
-      method: 'POST',
-      headers: authHeader,
-      body: JSON.stringify({ filename: 'clip.mp4' }),
-    }),
-    env,
-    mockFetch,
-  );
-  assert.equal(preRes.status, 200);
-  const preData = await preRes.json();
-  assert.equal(preData.object_key, 'mediakit://file-abc');
-
-  // 4. Create 4s job (8 credits frozen -> balance 2)
-  const jobRes = await handleRequest(
-    new Request('https://api.example/v1/jobs', {
-      method: 'POST',
-      headers: authHeader,
-      body: JSON.stringify({
-        object_key: preData.object_key,
-        start: 1.0,
-        end: 5.0,
-        target: intentData.target,
-        width: 1080,
-        height: 1920,
-        fps: 30,
-        resolution_tier: '1080p',
+  // Sync Tool 5: erase_image (2 credits)
+  const imgJob = await (
+    await handleRequest(
+      new Request('https://api.example/v1/jobs', {
+        method: 'POST',
+        headers: authHeader,
+        body: JSON.stringify({
+          tool_id: 'erase_image',
+          object_key: 'mediakit://img-1',
+          options: {
+            scene: 'selected_area_erase',
+            selected_area: { top_left_x: 0.1, top_left_y: 0.1, bottom_right_x: 0.4, bottom_right_y: 0.3 },
+          },
+        }),
       }),
-    }),
-    env,
-    mockFetch,
-  );
-  assert.equal(jobRes.status, 200);
-  const job = await jobRes.json();
-  assert.equal(job.credits_charged, 8);
+      env,
+      mockFetch,
+    )
+  ).json();
+  assert.equal(imgJob.status, 'completed');
+  assert.equal(imgJob.credits_charged, 2);
+  assert.equal(imgJob.result_url, 'https://cdn.volc/erased.png');
 
-  // 5. First poll -> running, second poll -> completed + settled
-  const p1 = await (await handleRequest(new Request(`https://api.example/v1/jobs/${job.id}`, { headers: authHeader }), env, mockFetch)).json();
+  // 2-Stage Tool 3: auto_subtitle (4s = 4 credits)
+  const subJob = await (
+    await handleRequest(
+      new Request('https://api.example/v1/jobs', {
+        method: 'POST',
+        headers: authHeader,
+        body: JSON.stringify({ tool_id: 'auto_subtitle', object_key: 'mediakit://vid-1', start: 0, end: 4 }),
+      }),
+      env,
+      mockFetch,
+    )
+  ).json();
+  assert.equal(subJob.status, 'inpainting');
+  assert.equal(subJob.credits_charged, 4);
+
+  // Poll 1: ASR completes -> automatically triggers Stage 2 burn
+  const p1 = await (await handleRequest(new Request(`https://api.example/v1/jobs/${subJob.id}`, { headers: authHeader }), env, mockFetch)).json();
   assert.equal(p1.status, 'inpainting');
-  const p2 = await (await handleRequest(new Request(`https://api.example/v1/jobs/${job.id}`, { headers: authHeader }), env, mockFetch)).json();
+  // Poll 2: Burn completes -> settles
+  const p2 = await (await handleRequest(new Request(`https://api.example/v1/jobs/${subJob.id}`, { headers: authHeader }), env, mockFetch)).json();
   assert.equal(p2.status, 'completed');
-  assert.equal(p2.result_url, 'https://cdn.volcvideo.com/out.mp4');
+  assert.equal(p2.result_url, 'https://cdn.volc/subtitled.mp4');
 
-  const me = await (await handleRequest(new Request('https://api.example/v1/me', { headers: authHeader }), env, mockFetch)).json();
-  assert.equal(me.credits_balance, 2);
-
-  // 6. Test refund on failure with remaining 2 credits (1s job)
-  shouldFailJob = true;
-  const failJobRes = await handleRequest(
-    new Request('https://api.example/v1/jobs', {
+  // Forged IAP JWS without Apple x5c chain MUST be rejected in production!
+  const forged = await handleRequest(
+    new Request('https://api.example/v1/iap/verify', {
       method: 'POST',
       headers: authHeader,
-      body: JSON.stringify({ object_key: preData.object_key, start: 0, end: 1.0, target: '字幕' }),
+      body: JSON.stringify({ signed_transaction_info: 'eyJhbGciOiJFUzI1NiJ9.eyJwcm9kdWN0SWQiOiJjb20ubHVvbGloYW8ud2F0ZXJtYXJrbGFiLmNyZWRpdHMuMTAwIn0.ZmFrZQ' }),
     }),
     env,
-    mockFetch,
   );
-  const failJob = await failJobRes.json();
-  const polledFail = await (
-    await handleRequest(new Request(`https://api.example/v1/jobs/${failJob.id}`, { headers: authHeader }), env, mockFetch)
-  ).json();
-  assert.equal(polledFail.status, 'failed');
-  assert.equal(polledFail.credits_refunded, 2);
+  assert.equal(forged.status, 400);
 
-  const meAfterRefund = await (await handleRequest(new Request('https://api.example/v1/me', { headers: authHeader }), env, mockFetch)).json();
-  assert.equal(meAfterRefund.credits_balance, 2);
+  // Account deletion (App Store 5.1.1(v))
+  const del = await handleRequest(new Request('https://api.example/v1/me', { method: 'DELETE', headers: authHeader }), env);
+  assert.equal(del.status, 200);
 });

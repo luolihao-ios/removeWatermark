@@ -1,3 +1,5 @@
+import { resolveTool, ToolId } from './tools.js';
+
 export const MAX_CLIP_SECONDS = 15.0;
 export const CREDITS_PER_SECOND = 2;
 export const TRIAL_CREDITS = 10;
@@ -18,7 +20,7 @@ export const PRODUCT_CATALOG: Record<string, IAPProductCatalogItem> = {
     kind: 'subscription',
     price_usd: 4.99,
     credits: 100,
-    period_label: '每周发放 100 点（约 50 秒 AI 消除）',
+    period_label: '每周发放 100 点（约 50 秒视频处理）',
   },
   'com.luolihao.watermarklab.pro.monthly': {
     product_id: 'com.luolihao.watermarklab.pro.monthly',
@@ -26,7 +28,7 @@ export const PRODUCT_CATALOG: Record<string, IAPProductCatalogItem> = {
     kind: 'subscription',
     price_usd: 12.99,
     credits: 300,
-    period_label: '每月发放 300 点（约 150 秒 AI 消除）',
+    period_label: '每月发放 300 点（约 150 秒视频处理）',
   },
   'com.luolihao.watermarklab.pro.yearly': {
     product_id: 'com.luolihao.watermarklab.pro.yearly',
@@ -42,7 +44,7 @@ export const PRODUCT_CATALOG: Record<string, IAPProductCatalogItem> = {
     kind: 'consumable',
     price_usd: 3.99,
     credits: 100,
-    period_label: '永久有效 · 可随时叠加',
+    period_label: '永久有效 · 跨端同步',
   },
   'com.luolihao.watermarklab.credits.500': {
     product_id: 'com.luolihao.watermarklab.credits.500',
@@ -66,6 +68,7 @@ export interface JobQuote {
 }
 
 export function calculateQuote(params: {
+  tool_id?: ToolId | string | null;
   start: number;
   end: number;
   width: number;
@@ -74,22 +77,38 @@ export function calculateQuote(params: {
   resolution_tier: string;
   current_balance: number;
 }): JobQuote {
+  const tool = resolveTool(params.tool_id);
+
+  if (tool.media_type === 'image') {
+    const fixed = Math.max(1, tool.fixed_credits || 2);
+    return {
+      billable_seconds: 1,
+      base_credits: fixed,
+      resolution_multiplier: 1.0,
+      fps_multiplier: 1.0,
+      total_credits: fixed,
+      estimated_usd_cost: 0.005,
+      sufficient_credits: params.current_balance >= fixed,
+      max_clip_seconds: MAX_CLIP_SECONDS,
+    };
+  }
+
   const duration = params.end - params.start;
   if (!Number.isFinite(duration) || duration <= 0) {
     throw new Error('结束时间必须大于开始时间');
   }
   if (duration > MAX_CLIP_SECONDS + 1e-6) {
-    throw new Error(`单次消除片段最长不超过 ${Math.trunc(MAX_CLIP_SECONDS)} 秒，请分段处理`);
+    throw new Error(`单次处理片段最长不超过 ${Math.trunc(MAX_CLIP_SECONDS)} 秒，请分段处理`);
   }
 
   const billableSeconds = Math.max(1, Math.ceil(duration - 1e-6));
-  const baseCredits = billableSeconds * CREDITS_PER_SECOND;
+  const ratePerSec = tool.credits_per_second || CREDITS_PER_SECOND;
+  const baseCredits = Math.max(2, billableSeconds * ratePerSec);
   const longSide = Math.max(params.width || 1080, params.height || 1920);
   const tier = (params.resolution_tier || '1080p').toLowerCase();
   const resMult = tier === '4k' || tier === '2k' || (longSide > 1920 && tier !== '1080p') ? 2.0 : 1.0;
   const fpsMult = (params.fps || 30) > 35.0 ? 1.5 : 1.0;
   const totalCredits = Math.ceil(baseCredits * resMult * fpsMult);
-  // AI MediaKit v5 实际成本约 1 元/分钟 (~$0.0023/秒)，此处按保守云端综合成本估算
   const estimatedUsdCost = Math.round(billableSeconds * 0.003 * resMult * 10000) / 10000;
 
   return {

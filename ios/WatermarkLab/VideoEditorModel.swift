@@ -1,5 +1,6 @@
 import SwiftUI
 import AVFoundation
+import AuthenticationServices
 import PhotosUI
 import StoreKit
 import UniformTypeIdentifiers
@@ -20,6 +21,13 @@ struct ImportedMovie: Transferable {
 
 @MainActor
 final class VideoEditorModel: ObservableObject {
+    // 当前激活工具与专属选项
+    @Published var activeTool: AIToolID = .eraseWatermark
+    @Published var enhanceStyle: EnhanceStyle = .hd
+    @Published var portraitBg: PortraitMatteBackground = .green
+    @Published var subtitlePos: SubtitlePositionPreset = .bottomCenter
+
+    // 视频素材与预览状态
     @Published var source: URL?
     @Published var metadata: VideoMetadata?
     @Published var thumbnail: PlatformImage?
@@ -30,7 +38,7 @@ final class VideoEditorModel: ObservableObject {
     // 对话式意图与时间段
     @Published var promptInput = ""
     @Published var messages: [ChatMessage] = [
-        ChatMessage(isUser: false, text: "导入视频后，告诉我你想去掉哪几秒的水印或字幕，例如：「把第 0 秒到第 5 秒的滚动水印去掉」或「去掉第 3 秒到第 8 秒底部字幕」。")
+        ChatMessage(isUser: false, text: "导入视频后，可以直接拖动时间区间，或用一句话告诉 AI 要处理的秒数与目标。")
     ]
     @Published var draftStart: Double = 0
     @Published var draftEnd: Double = 5
@@ -50,12 +58,13 @@ final class VideoEditorModel: ObservableObject {
     @Published var isCheckingHealth = false
     @Published var showPaywall = false
 
-    // 执行状态与结果
+    // 执行状态与断点续传
     @Published var isImporting = false
     @Published var isParsingIntent = false
     @Published var isProcessing = false
+    @Published var pendingSnapshot: ActiveJobSnapshot?
     @Published var stage: CloudPipelineStage = .idle
-    @Published var stageMessage = "端云协同 · 本地切片省流量，云端时空重绘"
+    @Published var stageMessage = "端云协同 · 本地按需切片，火山引擎 AI 云端渲染"
     @Published var progressFraction: Double = 0
     @Published var result: VideoResult?
     @Published var logURL: URL?
@@ -71,6 +80,7 @@ final class VideoEditorModel: ObservableObject {
     let apiClient = CloudAPIClient()
     let storeManager = StoreManager()
 
+    private static let pendingJobDefaultsKey = "watermarklab.activeJobSnapshot.v1"
     private var worker: Task<Void, Never>?
     private var thumbnailTask: Task<Void, Never>?
     private var filmstripTask: Task<Void, Never>?
@@ -82,15 +92,22 @@ final class VideoEditorModel: ObservableObject {
     #endif
 
     static let defaultCatalog: [IAPProductCatalogItem] = [
-        IAPProductCatalogItem(productId: "com.luolihao.watermarklab.pro.weekly", title: "Pro 连续包周", kind: "subscription", priceUsd: 4.99, credits: 100, periodLabel: "每周赠送 100 点（当周有效）"),
-        IAPProductCatalogItem(productId: "com.luolihao.watermarklab.pro.monthly", title: "Pro 连续包月", kind: "subscription", priceUsd: 12.99, credits: 300, periodLabel: "每月赠送 300 点（当月有效）"),
+        IAPProductCatalogItem(productId: "com.luolihao.watermarklab.pro.weekly", title: "Pro 连续包周", kind: "subscription", priceUsd: 4.99, credits: 100, periodLabel: "每周发放 100 点（约 50 秒视频处理）"),
+        IAPProductCatalogItem(productId: "com.luolihao.watermarklab.pro.monthly", title: "Pro 连续包月", kind: "subscription", priceUsd: 12.99, credits: 300, periodLabel: "每月发放 300 点（约 150 秒视频处理）"),
         IAPProductCatalogItem(productId: "com.luolihao.watermarklab.pro.yearly", title: "Pro 连续包年", kind: "subscription", priceUsd: 59.99, credits: 350, periodLabel: "每月发放 350 点（按月发防刷）"),
-        IAPProductCatalogItem(productId: "com.luolihao.watermarklab.credits.100", title: "100 点加油包", kind: "consumable", priceUsd: 3.99, credits: 100, periodLabel: "永久有效"),
-        IAPProductCatalogItem(productId: "com.luolihao.watermarklab.credits.500", title: "500 点加油包", kind: "consumable", priceUsd: 14.99, credits: 500, periodLabel: "永久有效"),
+        IAPProductCatalogItem(productId: "com.luolihao.watermarklab.credits.100", title: "100 点加油包", kind: "consumable", priceUsd: 3.99, credits: 100, periodLabel: "永久有效 · 跨端同步"),
+        IAPProductCatalogItem(productId: "com.luolihao.watermarklab.credits.500", title: "500 点加油包", kind: "consumable", priceUsd: 14.99, credits: 500, periodLabel: "永久有效 · 折合 7.5 折"),
     ]
+
+    private static var persistentSourcesFolder: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return base.appendingPathComponent("WatermarkLab/ActiveSources", isDirectory: true)
+    }
 
     init() {
         self.demoMode = UserDefaults.standard.bool(forKey: "watermarklab.demoMode")
+        self.pendingSnapshot = Self.loadPendingSnapshot()
         Task {
             backendURLInput = await apiClient.baseURLString
             storeManager.startListening(apiClient: apiClient) { [weak self] updatedWallet in
@@ -99,13 +116,34 @@ final class VideoEditorModel: ObservableObject {
             await storeManager.loadProducts()
             await refreshAuthIfOnline()
             await refreshHistory()
+            await resumePendingJobIfNeeded()
         }
+    }
+
+    var privacyPolicyURLString: String {
+        let base = backendURLInput.isEmpty ? "https://jingzhen-edge-api.luolihao1234.workers.dev" : backendURLInput
+        return base.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/privacy"
+    }
+
+    var termsOfServiceURLString: String {
+        let base = backendURLInput.isEmpty ? "https://jingzhen-edge-api.luolihao1234.workers.dev" : backendURLInput
+        return base.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/terms"
     }
 
     var clipDuration: Double { max(0, draftEnd - draftStart) }
     var exceedsMaxDuration: Bool { clipDuration > 15.001 }
     var canExecute: Bool {
-        source != nil && !isImporting && !isProcessing && clipDuration >= 0.2 && !exceedsMaxDuration && !draftTarget.trimmingCharacters(in: .whitespaces).isEmpty
+        source != nil && !isImporting && !isProcessing && clipDuration >= 0.2 && !exceedsMaxDuration
+    }
+
+    func selectTool(_ tool: AIToolID) {
+        if activeTool != tool {
+            activeTool = tool
+            if !tool.isImageTool {
+                draftTarget = tool.title
+                recomputeQuote()
+            }
+        }
     }
 
     func refreshAuthIfOnline() async {
@@ -116,7 +154,49 @@ final class VideoEditorModel: ObservableObject {
             if !auth.products.isEmpty { catalog = auth.products }
             recomputeQuote()
         } catch {
-            // 离线或尚未部署后端时不弹窗打扰
+            // 离线时不打扰
+        }
+    }
+
+    func handleAppleSignInCompletion(_ result: Result<ASAuthorization, Error>) {
+        switch result {
+        case .success(let auth):
+            guard let cred = auth.credential as? ASAuthorizationAppleIDCredential,
+                  let tokenData = cred.identityToken,
+                  let idToken = String(data: tokenData, encoding: .utf8) else {
+                errorMessage = "未获取到有效的 Apple 登录凭证。"
+                return
+            }
+            let fullName = [cred.fullName?.familyName, cred.fullName?.givenName]
+                .compactMap { $0 }
+                .joined()
+            let displayName = fullName.isEmpty ? nil : fullName
+            Task {
+                do {
+                    let resp = try await apiClient.signInWithApple(identityToken: idToken, displayName: displayName)
+                    wallet = resp.wallet
+                    if !resp.products.isEmpty { catalog = resp.products }
+                    recomputeQuote()
+                    showToast("已绑定 Apple ID，积分支持跨端同步")
+                } catch {
+                    errorMessage = "Apple 登录失败：\(error.localizedDescription)"
+                }
+            }
+        case .failure(let error):
+            let nsErr = error as NSError
+            if nsErr.code == ASAuthorizationError.canceled.rawValue { return }
+            errorMessage = "Apple 登录暂不可用（请先在 Apple 开发者后台为本 App ID 启用 Sign in with Apple 能力并更新描述文件）：\(error.localizedDescription)"
+        }
+    }
+
+    func deleteCloudAccount() async {
+        do {
+            try await apiClient.deleteAccount()
+            wallet = nil
+            clearPendingSnapshot()
+            showToast("云端账号与数据已永久注销")
+        } catch {
+            errorMessage = "注销失败：\(error.localizedDescription)"
         }
     }
 
@@ -140,8 +220,11 @@ final class VideoEditorModel: ObservableObject {
         defer { isImporting = false }
         do {
             let copied = try await Task.detached(priority: .userInitiated) {
-                let destination = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-                    .appendingPathExtension(url.pathExtension.isEmpty ? "mov" : url.pathExtension)
+                try FileManager.default.createDirectory(at: Self.persistentSourcesFolder, withIntermediateDirectories: true)
+                let ext = url.pathExtension.isEmpty ? "mov" : url.pathExtension
+                let destination = Self.persistentSourcesFolder
+                    .appendingPathComponent("src-\(UUID().uuidString)")
+                    .appendingPathExtension(ext)
                 if moveIfTemporary {
                     try FileManager.default.moveItem(at: url, to: destination)
                 } else {
@@ -161,7 +244,9 @@ final class VideoEditorModel: ObservableObject {
 
                 thumbnailTask?.cancel()
                 filmstripTask?.cancel()
-                if let previous = source { try? FileManager.default.removeItem(at: previous) }
+                if let previous = source, pendingSnapshot?.sourceFilename != previous.lastPathComponent {
+                    try? FileManager.default.removeItem(at: previous)
+                }
 
                 source = copied
                 metadata = meta
@@ -175,7 +260,7 @@ final class VideoEditorModel: ObservableObject {
                 result = nil
                 savedToPhotos = false
                 stage = .idle
-                stageMessage = "请用一句话描述要消除的内容，或点击画面标记目标"
+                stageMessage = "请调整处理时间段，或用一句话指定目标区间"
                 recomputeQuote()
                 generateFilmstrip(for: copied, duration: meta.duration)
             } catch {
@@ -297,10 +382,11 @@ final class VideoEditorModel: ObservableObject {
             quote = nil
             return
         }
+        let tool = activeTool
         let clippedDuration = min(15.0, clipDuration)
         let billable = max(1, Int(ceil(clippedDuration)))
-        let base = billable * 2
-        let resMult: Double = (resolutionTier == .uhd4k || max(meta.width, meta.height) > 1920 && resolutionTier == .uhd4k) ? 2.0 : 1.0
+        let base = max(2, billable * tool.creditsPerSecond)
+        let resMult: Double = (resolutionTier == .uhd4k || (max(meta.width, meta.height) > 1920 && resolutionTier == .uhd4k)) ? 2.0 : 1.0
         let effectiveFPS = cap30FPS ? min(30.0, meta.nominalFrameRate) : meta.nominalFrameRate
         let fpsMult: Double = effectiveFPS > 35.0 ? 1.5 : 1.0
         let total = Int(ceil(Double(base) * resMult * fpsMult))
@@ -311,7 +397,7 @@ final class VideoEditorModel: ObservableObject {
             resolutionMultiplier: resMult,
             fpsMultiplier: fpsMult,
             totalCredits: total,
-            estimatedUsdCost: Double(billable) * 0.02 * resMult * fpsMult,
+            estimatedUsdCost: Double(billable) * 0.003 * resMult,
             sufficientCredits: demoMode ? true : (balance >= total),
             maxClipSeconds: 15.0
         )
@@ -330,7 +416,7 @@ final class VideoEditorModel: ObservableObject {
                 fileSizeBytes: meta.fileSizeBytes
             )
             Task {
-                if let serverQuote = try? await apiClient.quoteJob(start: s, end: e, metadata: adjustedMeta, tier: tier) {
+                if let serverQuote = try? await apiClient.quoteJob(toolId: tool, start: s, end: e, metadata: adjustedMeta, tier: tier) {
                     self.quote = serverQuote
                 }
             }
@@ -342,7 +428,7 @@ final class VideoEditorModel: ObservableObject {
         let end = min(duration, start + 5.0)
         var target = prompt
         if let tapPoint {
-            target += String(format: " near (%.2f, %.2f)", tapPoint.x, tapPoint.y)
+            target += String(format: " (%.2f, %.2f)", tapPoint.x, tapPoint.y)
         }
         return ParsedIntent(
             start: (start * 10).rounded() / 10,
@@ -350,11 +436,24 @@ final class VideoEditorModel: ObservableObject {
             target: target,
             confidence: 0.75,
             exceedsLimit: (end - start) > 15.0,
-            explanation: String(format: "本地解析 %.1fs ~ %.1fs，目标：%@", start, end, target)
+            explanation: String(format: "已解析 %.1fs ~ %.1fs，目标：%@", start, end, target)
         )
     }
 
-    // MARK: - 端云协同执行（本地切片 → 云端重绘 → 本地拼接）
+    private func buildToolOptions(for tool: AIToolID) -> [String: String] {
+        switch tool {
+        case .enhanceVideo:
+            return ["enhance_style": enhanceStyle.rawValue, "scene": "common"]
+        case .portraitMatte:
+            return ["background_color": portraitBg.rawValue]
+        case .autoSubtitle:
+            return ["subtitle_pos_preset": subtitlePos.rawValue, "subtitle_font_type": "sy_black"]
+        default:
+            return [:]
+        }
+    }
+
+    // MARK: - 端云协同执行（支持 4 个视频工具 + 切后台断点续传）
 
     func executeRemoval() {
         guard canExecute, let source, let meta = metadata else { return }
@@ -373,14 +472,16 @@ final class VideoEditorModel: ObservableObject {
             stageMessage = CloudPipelineStage.slicing.title
             progressFraction = 0.08
 
+            let tool = activeTool
             let s = draftStart
             let e = draftEnd
-            let target = draftTarget
+            let target = draftTarget.trimmingCharacters(in: .whitespaces).isEmpty ? tool.title : draftTarget
             let tier = resolutionTier
             let limitFPS = cap30FPS
             let tap = tapPoint
             let isDemo = demoMode
             let isTrialUser = !(wallet?.isPro ?? false)
+            let toolOptions = buildToolOptions(for: tool)
             let effectiveMeta = VideoMetadata(
                 width: meta.width,
                 height: meta.height,
@@ -392,14 +493,7 @@ final class VideoEditorModel: ObservableObject {
             )
             let started = Date()
 
-            #if canImport(UIKit)
-            UIApplication.shared.isIdleTimerDisabled = true
-            #else
-            macActivity = ProcessInfo.processInfo.beginActivity(
-                options: [.userInitiated, .idleSystemSleepDisabled],
-                reason: "Edge-Cloud Video Removal"
-            )
-            #endif
+            beginForegroundKeepAlive()
 
             worker = Task.detached(priority: .userInitiated) { [weak self] in
                 var sliceURL: URL?
@@ -410,23 +504,22 @@ final class VideoEditorModel: ObservableObject {
                 }
 
                 do {
-                    log.write("slice_start", ["start": s, "end": e, "tier": tier.rawValue, "demoMode": isDemo])
+                    log.write("slice_start", ["tool": tool.rawValue, "start": s, "end": e, "tier": tier.rawValue, "keepAudio": tool.needsAudioInSlice])
                     let sliced = try await VideoClipService.sliceClip(
                         source: source,
                         start: s,
                         end: e,
                         maxLongSide: tier.maxLongSide,
-                        cap30FPS: limitFPS
+                        cap30FPS: limitFPS,
+                        keepAudio: tool.needsAudioInSlice
                     )
                     sliceURL = sliced
-                    let sliceBytes = Int64((try? sliced.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
-                    log.write("slice_ready", ["bytes": sliceBytes])
 
                     let clipToStitch: URL
                     if isDemo {
                         await MainActor.run { [weak self] in
-                            self?.stage = .segmenting
-                            self?.stageMessage = "演示模式：模拟云端 SAM 2 + ProPainter…"
+                            self?.stage = .inpainting
+                            self?.stageMessage = "演示模式：本地切片模拟（未连云端）…"
                             self?.progressFraction = 0.55
                         }
                         try await Task.sleep(nanoseconds: 600_000_000)
@@ -436,45 +529,56 @@ final class VideoEditorModel: ObservableObject {
                         await MainActor.run { [weak self] in
                             self?.stage = .uploading
                             self?.stageMessage = CloudPipelineStage.uploading.title
-                            self?.progressFraction = 0.25
+                            self?.progressFraction = 0.22
                         }
-                        let presign = try await api.presignUpload(filename: sliced.lastPathComponent)
+                        let presign = try await api.presignUpload(toolId: tool, filename: sliced.lastPathComponent)
                         try await api.uploadFile(fileURL: sliced, to: presign.uploadUrl)
-                        log.write("uploaded", ["objectKey": presign.objectKey])
 
-                        var job = try await api.createJob(
+                        let initialJob = try await api.createVideoJob(
+                            toolId: tool,
                             objectKey: presign.objectKey,
                             start: s,
                             end: e,
                             target: target,
                             metadata: effectiveMeta,
                             tier: tier,
-                            tapPoint: tap
+                            tapPoint: tap,
+                            options: toolOptions
                         )
-                        log.write("job_created", ["jobId": job.id, "creditsCharged": job.creditsCharged])
-
-                        while job.status != "completed" && job.status != "failed" {
-                            try Task.checkCancellation()
-                            await MainActor.run { [weak self] in
-                                self?.stage = job.status == "inpainting" ? .inpainting : .segmenting
-                                self?.stageMessage = job.stageMessage
-                                self?.progressFraction = max(0.3, min(0.85, 0.25 + job.progress * 0.6))
-                            }
-                            try await Task.sleep(nanoseconds: 2_500_000_000)
-                            job = try await api.getJob(id: job.id)
+                        let snap = ActiveJobSnapshot(
+                            jobId: initialJob.id,
+                            toolId: tool.rawValue,
+                            sourceFilename: source.lastPathComponent,
+                            start: s,
+                            end: e,
+                            resolutionTier: tier.rawValue,
+                            addTrialWatermark: isTrialUser,
+                            createdAt: Date()
+                        )
+                        await MainActor.run { [weak self] in
+                            self?.savePendingSnapshot(snap)
                         }
 
-                        if job.status == "failed" {
+                        let completedJob = try await Self.pollUntilFinished(api: api, initialJob: initialJob) { st, msg, prog in
+                            await MainActor.run { [weak self] in
+                                self?.stage = st == "inpainting" ? .inpainting : .segmenting
+                                self?.stageMessage = msg
+                                self?.progressFraction = max(0.28, min(0.86, 0.25 + prog * 0.6))
+                            }
+                        }
+
+                        if completedJob.status == "failed" {
+                            await MainActor.run { [weak self] in self?.clearPendingSnapshot() }
                             let refreshed = try? await api.fetchWallet()
                             await MainActor.run { [weak self] in
                                 if let refreshed { self?.wallet = refreshed }
                                 self?.recomputeQuote()
                             }
-                            throw RepairError.message(job.errorMessage ?? "云端处理失败，已自动全额退还点数。")
+                            throw RepairError.message(completedJob.errorMessage ?? "云端处理失败，已自动全额退还点数。")
                         }
 
-                        guard let resultURLString = job.resultUrl else {
-                            throw RepairError.message("云端未返回修复结果下载地址。")
+                        guard let resultURLString = completedJob.resultUrl else {
+                            throw RepairError.message("云端未返回结果下载地址。")
                         }
                         await MainActor.run { [weak self] in
                             self?.stage = .downloading
@@ -501,19 +605,15 @@ final class VideoEditorModel: ObservableObject {
                         isDemoOutput: isDemo,
                         startedAt: started
                     )
-                    log.write("stitch_completed", [
-                        "seconds": finalResult.processingSeconds,
-                        "bytes": finalResult.fileSizeBytes,
-                        "output": finalResult.url.lastPathComponent,
-                    ])
 
+                    await MainActor.run { [weak self] in self?.clearPendingSnapshot() }
                     await self?.refreshAuthIfOnline()
                     await self?.refreshHistory()
                     await MainActor.run { [weak self] in
                         self?.result = finalResult
                         self?.stage = .idle
                         self?.progressFraction = 1.0
-                        self?.stageMessage = isDemo ? "本地演示切片拼接完成（未调用云端重绘）" : "消除完成！已无缝拼回原视频并保留音轨"
+                        self?.stageMessage = isDemo ? "本地演示切片拼接完成" : "\(tool.title)完成！已无损拼回原视频"
                         self?.recomputeQuote()
                     }
                 } catch {
@@ -521,26 +621,21 @@ final class VideoEditorModel: ObservableObject {
                     await MainActor.run { [weak self] in
                         self?.stage = .idle
                         if error is CancellationError {
-                            self?.stageMessage = "已取消当前任务"
+                            if self?.pendingSnapshot != nil {
+                                self?.stageMessage = "已切至后台等待，回到 App 自动续传进度"
+                            } else {
+                                self?.stageMessage = "已取消当前任务"
+                            }
                         } else {
+                            self?.clearPendingSnapshot()
                             self?.errorMessage = error.localizedDescription
-                            self?.stageMessage = "处理失败，可查看或分享诊断日志"
+                            self?.stageMessage = "处理失败，可重新发起"
                         }
                     }
                 }
 
                 await MainActor.run { [weak self] in
-                    self?.isProcessing = false
-                    self?.worker = nil
-                    #if canImport(UIKit)
-                    self?.endBackgroundGraceTask()
-                    UIApplication.shared.isIdleTimerDisabled = false
-                    #else
-                    if let act = self?.macActivity {
-                        ProcessInfo.processInfo.endActivity(act)
-                        self?.macActivity = nil
-                    }
-                    #endif
+                    self?.finishProcessingCleanup()
                 }
             }
         } catch {
@@ -548,7 +643,119 @@ final class VideoEditorModel: ObservableObject {
         }
     }
 
+    /// 切回前台或重开 App 时自动恢复未完成的云端任务，避免切去微信后丢单！
+    func resumePendingJobIfNeeded() async {
+        guard !isProcessing, !demoMode, let snap = pendingSnapshot else { return }
+        let srcURL = Self.persistentSourcesFolder.appendingPathComponent(snap.sourceFilename)
+        guard FileManager.default.fileExists(atPath: srcURL.path) else {
+            clearPendingSnapshot()
+            return
+        }
+
+        if source != srcURL {
+            source = srcURL
+            if let meta = try? await VideoClipService.loadMetadata(for: srcURL) {
+                metadata = meta
+                duration = meta.duration
+                draftStart = snap.start
+                draftEnd = snap.end
+            }
+        }
+        if let t = AIToolID(rawValue: snap.toolId) { activeTool = t }
+
+        isProcessing = true
+        stage = .inpainting
+        stageMessage = "已自动恢复上次未完成的云端任务，正在查询进度…"
+        progressFraction = 0.50
+        beginForegroundKeepAlive()
+
+        worker = Task.detached(priority: .userInitiated) { [weak self] in
+            var downloadedURL: URL?
+            defer {
+                if let downloadedURL { try? FileManager.default.removeItem(at: downloadedURL) }
+            }
+            do {
+                guard let api = await self?.apiClient else { throw RepairError.message("客户端未就绪") }
+                let firstPoll = try await api.getJob(id: snap.jobId)
+                let completed = try await Self.pollUntilFinished(api: api, initialJob: firstPoll) { st, msg, prog in
+                    await MainActor.run { [weak self] in
+                        self?.stage = st == "inpainting" ? .inpainting : .segmenting
+                        self?.stageMessage = msg
+                        self?.progressFraction = max(0.35, min(0.86, 0.25 + prog * 0.6))
+                    }
+                }
+                if completed.status == "failed" {
+                    await MainActor.run { [weak self] in self?.clearPendingSnapshot() }
+                    await self?.refreshAuthIfOnline()
+                    throw RepairError.message(completed.errorMessage ?? "云端任务失败，点数已自动退还。")
+                }
+                guard let urlStr = completed.resultUrl else {
+                    throw RepairError.message("云端任务未返回结果地址。")
+                }
+                await MainActor.run { [weak self] in
+                    self?.stage = .downloading
+                    self?.stageMessage = "正在下载已完成的处理片段…"
+                    self?.progressFraction = 0.88
+                }
+                let dl = try await api.downloadResult(from: urlStr)
+                downloadedURL = dl
+
+                await MainActor.run { [weak self] in
+                    self?.stage = .stitching
+                    self?.stageMessage = CloudPipelineStage.stitching.title
+                    self?.progressFraction = 0.94
+                }
+                let tier = ExportResolutionTier(rawValue: snap.resolutionTier) ?? .hd1080p
+                let finalResult = try await VideoClipService.stitchClip(
+                    original: srcURL,
+                    repairedClip: dl,
+                    start: snap.start,
+                    end: snap.end,
+                    addTrialWatermark: snap.addTrialWatermark,
+                    resolutionLabel: tier.shortTitle,
+                    isDemoOutput: false,
+                    startedAt: snap.createdAt
+                )
+                await MainActor.run { [weak self] in self?.clearPendingSnapshot() }
+                await self?.refreshAuthIfOnline()
+                await self?.refreshHistory()
+                await MainActor.run { [weak self] in
+                    self?.result = finalResult
+                    self?.stage = .idle
+                    self?.progressFraction = 1.0
+                    self?.stageMessage = "云端任务已自动续传完成！"
+                    self?.showToast("云端视频处理已完成")
+                }
+            } catch {
+                await MainActor.run { [weak self] in
+                    self?.stage = .idle
+                    if !(error is CancellationError) {
+                        self?.clearPendingSnapshot()
+                        self?.errorMessage = error.localizedDescription
+                    }
+                }
+            }
+            await MainActor.run { [weak self] in self?.finishProcessingCleanup() }
+        }
+    }
+
+    private static func pollUntilFinished(
+        api: CloudAPIClient,
+        initialJob: CloudJob,
+        onUpdate: @Sendable (String, String, Double) async -> Void
+    ) async throws -> CloudJob {
+        var job = initialJob
+        while job.status != "completed" && job.status != "failed" {
+            try Task.checkCancellation()
+            await onUpdate(job.status, job.stageMessage, job.progress)
+            try await Task.sleep(nanoseconds: 2_500_000_000)
+            job = try await api.getJob(id: job.id)
+        }
+        return job
+    }
+
     func cancel() {
+        clearPendingSnapshot()
         worker?.cancel()
         if isProcessing { stageMessage = "正在取消任务…" }
     }
@@ -560,14 +767,41 @@ final class VideoEditorModel: ObservableObject {
             guard isProcessing, backgroundTaskID == .invalid else { return }
             backgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "WatermarkLabCloudTask") { [weak self] in
                 Task { @MainActor [weak self] in
-                    self?.cancel()
+                    // 后台时间耗尽时不清除 pendingSnapshot，只暂停轮询，回前台自动续传！
+                    self?.worker?.cancel()
                     self?.endBackgroundGraceTask()
                 }
             }
         case .active:
             endBackgroundGraceTask()
+            Task { await resumePendingJobIfNeeded() }
         default:
             break
+        }
+        #endif
+    }
+
+    private func beginForegroundKeepAlive() {
+        #if canImport(UIKit)
+        UIApplication.shared.isIdleTimerDisabled = true
+        #else
+        macActivity = ProcessInfo.processInfo.beginActivity(
+            options: [.userInitiated, .idleSystemSleepDisabled],
+            reason: "Edge-Cloud Video Processing"
+        )
+        #endif
+    }
+
+    private func finishProcessingCleanup() {
+        isProcessing = false
+        worker = nil
+        #if canImport(UIKit)
+        endBackgroundGraceTask()
+        UIApplication.shared.isIdleTimerDisabled = false
+        #else
+        if let act = macActivity {
+            ProcessInfo.processInfo.endActivity(act)
+            macActivity = nil
         }
         #endif
     }
@@ -581,6 +815,30 @@ final class VideoEditorModel: ObservableObject {
     }
     #endif
 
+    private func savePendingSnapshot(_ snapshot: ActiveJobSnapshot) {
+        pendingSnapshot = snapshot
+        if let data = try? JSONEncoder().encode(snapshot) {
+            UserDefaults.standard.set(data, forKey: Self.pendingJobDefaultsKey)
+        }
+    }
+
+    private func clearPendingSnapshot() {
+        pendingSnapshot = nil
+        UserDefaults.standard.removeObject(forKey: Self.pendingJobDefaultsKey)
+    }
+
+    private static func loadPendingSnapshot() -> ActiveJobSnapshot? {
+        guard let data = UserDefaults.standard.data(forKey: pendingJobDefaultsKey),
+              let snap = try? JSONDecoder().decode(ActiveJobSnapshot.self, from: data) else {
+            return nil
+        }
+        if Date().timeIntervalSince(snap.createdAt) > 3600 {
+            UserDefaults.standard.removeObject(forKey: pendingJobDefaultsKey)
+            return nil
+        }
+        return snap
+    }
+
     // MARK: - 内购与历史记录
 
     func purchaseProduct(_ product: Product) async {
@@ -590,7 +848,7 @@ final class VideoEditorModel: ObservableObject {
             recomputeQuote()
             showToast("购买成功，当前点数：\(updated.creditsBalance)")
         } catch is CancellationError {
-            // 用户取消支付
+            // 取消支付
         } catch {
             errorMessage = error.localizedDescription
         }

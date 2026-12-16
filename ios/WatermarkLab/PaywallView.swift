@@ -30,7 +30,11 @@ struct PaywallView: View {
                             }
                         }
                         Spacer()
-                        if model.wallet?.trialGranted == true {
+                        if model.wallet?.appleLinked == true {
+                            Label("Apple ID 互通", systemImage: "checkmark.seal.fill")
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(.teal)
+                        } else if model.wallet?.trialGranted == true {
                             Text("已领新机体验 10 点")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
@@ -39,20 +43,20 @@ struct PaywallView: View {
                     .padding(.vertical, 4)
                 }
 
-                Section("Pro 会员订阅（去除试用水印 + 每期赠送点数）") {
+                Section("Pro 会员订阅（去试用水印 + 每期自动发点数）") {
                     ForEach(model.catalog.filter { $0.kind == "subscription" }) { item in
                         productRow(item)
                     }
                 }
 
-                Section("算力加油包（永久有效，永不过期）") {
+                Section("算力加油包（永久有效，iOS 与网页端登录同一 Apple ID 互通）") {
                     ForEach(model.catalog.filter { $0.kind == "consumable" }) { item in
                         productRow(item)
                     }
                 }
 
-                Section("计费规则与退款保障") {
-                    Text("• 基础计费：2 点 / 秒（按本地切片实际秒数向上取整）。\n• 分辨率倍率：1080p 收 1×；2K/4K 超清重绘收 2×。\n• 高帧率倍率：超过 35fps 未抽帧时收 1.5×（默认自动抽帧 30fps 省点数）。\n• 风控保护：单次对话最长 15 秒；云端 API 失败自动 100% 全额退点。")
+                Section("计费规则与自动续费说明") {
+                    Text("• 视频工具：去字幕水印 / 画质增强 / 人像抠图 2 点/秒，AI 自动字幕 1 点/秒（不足 1 秒按 1 秒计，单次最长 15 秒）；图片消除 2 点/张。\n• 清晰度倍率：1080p 收 1×；2K/4K 收 2×；超过 35fps 未抽帧收 1.5×。\n• 失败必退：云端处理异常自动 100% 全额退还冻结的点数。\n• 订阅说明：费用从 Apple ID 账户扣取，到期前 24 小时自动续订，可随时在系统「设置 → Apple ID → 订阅」中取消。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -60,6 +64,13 @@ struct PaywallView: View {
                 Section {
                     Button("恢复已购订阅") {
                         Task { await model.restorePurchases() }
+                    }
+
+                    if let privacyURL = URL(string: model.privacyPolicyURLString) {
+                        Link("隐私政策", destination: privacyURL)
+                    }
+                    if let termsURL = URL(string: model.termsOfServiceURLString) {
+                        Link("用户协议（EULA）", destination: termsURL)
                     }
                 }
             }
@@ -72,7 +83,7 @@ struct PaywallView: View {
             }
         }
         #if os(macOS)
-        .frame(minWidth: 500, minHeight: 480)
+        .frame(minWidth: 500, minHeight: 500)
         #endif
     }
 

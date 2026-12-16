@@ -1,13 +1,43 @@
 import SwiftUI
 import AVKit
+import AuthenticationServices
 
 struct SettingsSheet: View {
     @ObservedObject var model: VideoEditorModel
+    @State private var confirmDeleteAccount = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             Form {
+                Section("账号与跨端同步（iOS + 网页版共用积分）") {
+                    if model.wallet?.appleLinked == true {
+                        HStack {
+                            Label("已绑定 Apple ID", systemImage: "checkmark.seal.fill")
+                                .foregroundStyle(.teal)
+                            Spacer()
+                            Text(model.wallet?.email ?? model.wallet?.userId ?? "")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    } else {
+                        SignInWithAppleButton(.signIn) { request in
+                            request.requestedScopes = [.fullName, .email]
+                        } onCompletion: { result in
+                            model.handleAppleSignInCompletion(result)
+                        }
+                        .frame(height: 44)
+                        Text("绑定 Apple ID 后，当前设备剩余点数将无缝同步至你的统一账号，换机或登录网页版可直接共享使用。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Button("恢复已购订阅") {
+                        Task { await model.restorePurchases() }
+                    }
+                }
+
                 Section("云端服务与演示模式") {
                     Toggle("本地演示模式（仅测试切片拼接，不连后端）", isOn: $model.demoMode)
                         .onChange(of: model.demoMode) { _, _ in model.recomputeQuote() }
@@ -32,7 +62,7 @@ struct SettingsSheet: View {
                 }
 
                 Section("切片与成本优化") {
-                    Picker("云端重绘清晰度", selection: Binding(
+                    Picker("云端输出清晰度", selection: Binding(
                         get: { model.resolutionTier },
                         set: { model.resolutionTier = $0; model.recomputeQuote() }
                     )) {
@@ -44,17 +74,28 @@ struct SettingsSheet: View {
                     Toggle("60fps 自动抽帧至 30fps（省 33% 点数）", isOn: $model.cap30FPS)
                         .onChange(of: model.cap30FPS) { _, _ in model.recomputeQuote() }
 
-                    Text("本地仅按对话时间段切出无声短片上传，拼接时再铺回原视频完整音轨。")
+                    Text("本地仅按所选时间段切出目标片段上传（去水印/增强/抠图剥离音轨省流量，自动字幕保留语音），完成后再本地无损拼回原片。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
 
-                Section("本地缓存") {
+                Section("本地缓存与隐私合规") {
                     HStack {
                         Text("本地结果与日志占用")
                         Spacer()
                         Text(ByteCountFormatter.string(fromByteCount: model.storageBytes, countStyle: .file))
                             .foregroundStyle(.secondary)
+                    }
+
+                    if let privacyURL = URL(string: model.privacyPolicyURLString) {
+                        Link("隐私政策", destination: privacyURL)
+                    }
+                    if let termsURL = URL(string: model.termsOfServiceURLString) {
+                        Link("用户协议（EULA）", destination: termsURL)
+                    }
+
+                    Button("注销云端账号并清除数据", role: .destructive) {
+                        confirmDeleteAccount = true
                     }
                 }
             }
@@ -65,9 +106,19 @@ struct SettingsSheet: View {
                     Button("完成") { dismiss() }
                 }
             }
+            .confirmationDialog(
+                "确认永久注销云端账号？账号关联的积分余额与云端任务记录将被清除且不可恢复。",
+                isPresented: $confirmDeleteAccount,
+                titleVisibility: .visible
+            ) {
+                Button("确认永久注销", role: .destructive) {
+                    Task { await model.deleteCloudAccount() }
+                }
+                Button("取消", role: .cancel) {}
+            }
         }
         #if os(macOS)
-        .frame(minWidth: 480, minHeight: 420)
+        .frame(minWidth: 480, minHeight: 520)
         #endif
     }
 }

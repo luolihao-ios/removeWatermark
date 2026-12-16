@@ -1,4 +1,5 @@
 import { MAX_CLIP_SECONDS } from './billing.js';
+import { ToolId } from './tools.js';
 
 export interface ParsedIntent {
   start: number;
@@ -29,6 +30,12 @@ export interface ArkConfig {
   llmModel: string;
 }
 
+export interface SubtitleCue {
+  subtitle_text: string;
+  start_time: number;
+  end_time: number;
+}
+
 function parseTimestampToken(token: string): number | null {
   const clean = token.trim();
   if (clean.includes(':')) {
@@ -53,7 +60,6 @@ export function inferRegionBoxFromText(text: string, tapX?: number | null, tapY?
     return [{ top_left_x: x1, top_left_y: y1, bottom_right_x: x2, bottom_right_y: y2 }];
   }
   const lowered = text.toLowerCase();
-  // 如果提到滚动/飘动/全屏，不要限制局部框
   if (/滚动|飘动|移动|跳动|全屏|满屏|scrolling|moving|floating/.test(lowered)) {
     return null;
   }
@@ -96,7 +102,6 @@ export function fallbackParseIntent(
   let start: number | null = null;
   let end: number | null = null;
 
-  // Also recognize Chinese numerals in fallback (e.g. "前四秒" / "第两秒到第五秒")
   const zhNums: Record<string, string> = { 零: '0', 一: '1', 二: '2', 两: '2', 三: '3', 四: '4', 五: '5', 六: '6', 七: '7', 八: '8', 九: '9', 十: '10' };
   const normalizedPrompt = prompt.replace(/[零一二两三四五六七八九十]/g, (ch) => zhNums[ch] ?? ch);
 
@@ -184,7 +189,7 @@ export async function parseIntentWithDoubao(
       type: 'function',
       function: {
         name: 'extract_video_removal_intent',
-        description: 'Extract clip start/end seconds and removal target description for AI MediaKit v5 video text/watermark erasure.',
+        description: 'Extract clip start/end seconds and target description for AI MediaKit video editing.',
         parameters: {
           type: 'object',
           properties: {
@@ -192,7 +197,7 @@ export async function parseIntentWithDoubao(
             end: { type: 'number', description: 'Clip end time in seconds (<= video_duration)' },
             target: {
               type: 'string',
-              description: 'Concise Chinese description preserving whether it is subtitle/watermark/scrolling text and any corner location (左上角/右上角/左下角/右下角/底部/全屏)',
+              description: 'Concise Chinese target description preserving corner location if specified',
             },
             explanation: { type: 'string', description: 'Short friendly Chinese confirmation shown to user' },
           },
@@ -207,7 +212,7 @@ export async function parseIntentWithDoubao(
     (typeof tapX === 'number' && typeof tapY === 'number'
       ? ` 用户在画面上点击了归一化坐标 (${tapX.toFixed(2)}, ${tapY.toFixed(2)})。`
       : '') +
-    ` 如果用户未说具体秒数且视频超过5秒，默认从当前位置截取最多5秒；若视频不超过15秒且用户说“全程/全部/去水印”，则取0到总时长。用户指令：${prompt}`;
+    ` 如果用户未说具体秒数且视频超过5秒，默认从当前位置截取最多5秒；若视频不超过15秒且用户说“全程/全部”，则取0到总时长。用户指令：${prompt}`;
 
   try {
     const resp = await fetchFn(`${ark.baseUrl.replace(/\/$/, '')}/chat/completions`, {
@@ -222,7 +227,7 @@ export async function parseIntentWithDoubao(
         messages: [
           {
             role: 'system',
-            content: '你是净帧 AI 视频去水印助手的意图解析器，必须通过调用 extract_video_removal_intent 函数返回精准的时间区间与目标描述。',
+            content: '你是净帧 AI 视频工坊的意图解析器，必须通过调用 extract_video_removal_intent 函数返回精准的时间区间与目标描述。',
           },
           { role: 'user', content: userCtx },
         ],
@@ -232,8 +237,6 @@ export async function parseIntentWithDoubao(
     });
 
     if (!resp.ok) {
-      const errText = await resp.text().catch(() => '');
-      console.warn('Doubao Ark non-OK:', resp.status, errText.slice(0, 200));
       return fallbackParseIntent(prompt, videoDuration, currentPosition, tapX, tapY);
     }
     const data = (await resp.json()) as {
@@ -241,7 +244,6 @@ export async function parseIntentWithDoubao(
     };
     const argStr = data.choices?.[0]?.message?.tool_calls?.[0]?.function?.arguments;
     if (!argStr) {
-      console.warn('Doubao Ark missing tool_calls:', JSON.stringify(data).slice(0, 200));
       return fallbackParseIntent(prompt, videoDuration, currentPosition, tapX, tapY);
     }
     const args = JSON.parse(argStr) as { start: number; end: number; target: string; explanation?: string };
@@ -262,8 +264,7 @@ export async function parseIntentWithDoubao(
       exceeds_limit: exceeds,
       explanation,
     };
-  } catch (err) {
-    console.warn('Doubao Ark exception:', err instanceof Error ? err.message : String(err));
+  } catch {
     return fallbackParseIntent(prompt, videoDuration, currentPosition, tapX, tapY);
   }
 }
@@ -295,6 +296,7 @@ function extractMediaKitError(payload: Record<string, unknown>): string | null {
 
 export async function requestMediaKitUploadUrl(
   cfg: MediaKitConfig,
+  toolName = 'erase-video-subtitle-pro',
   fetchFn: typeof fetch = fetch,
 ): Promise<{ fileId: string; uploadUrl: string }> {
   if (!cfg.apiKey) {
@@ -303,7 +305,7 @@ export async function requestMediaKitUploadUrl(
   const resp = await fetchFn(`${cfg.baseUrl.replace(/\/$/, '')}/api/v1/tools-sync/request-media-upload-url`, {
     method: 'POST',
     headers: mediaKitHeaders(cfg.apiKey),
-    body: JSON.stringify({ tool_name: 'erase-video-subtitle-pro' }),
+    body: JSON.stringify({ tool_name: toolName }),
   });
   const payload = (await resp.json()) as Record<string, unknown>;
   if (!resp.ok) {
@@ -322,57 +324,212 @@ export async function requestMediaKitUploadUrl(
   return { fileId, uploadUrl };
 }
 
-export async function submitMediaKitErase(
+export interface ToolSubmitResult {
+  isSyncCompleted: boolean;
+  taskId: string | null;
+  resultUrl: string | null;
+  stageMessage: string;
+}
+
+export async function submitMediaKitTool(
   cfg: MediaKitConfig,
+  toolId: ToolId,
   params: {
-    videoUrl: string;
+    mediaUrl: string;
     target: string;
+    resolutionTier?: string;
     tapX?: number | null;
     tapY?: number | null;
+    options?: Record<string, unknown>;
   },
   fetchFn: typeof fetch = fetch,
-): Promise<{ taskId: string; mode: 'Subtitle' | 'Text' }> {
+): Promise<ToolSubmitResult> {
   if (!cfg.apiKey) {
     throw new Error('服务端未配置 VOLCENGINE_API_KEY');
   }
-  const mode = selectEraseMode(params.target);
-  const boxes = inferRegionBoxFromText(params.target, params.tapX, params.tapY);
+  const base = cfg.baseUrl.replace(/\/$/, '');
+  const opts = params.options || {};
 
-  const body: Record<string, unknown> = {
-    video_url: params.videoUrl,
-    mode,
-    model_version: cfg.modelVersion || 'v5',
-    output_encode_mode: cfg.outputEncodeMode || 'Quality',
-  };
-  if (boxes && boxes.length > 0) {
-    body.erase_ratio_location = boxes;
+  // Tool 5: erase_image (SYNC!)
+  if (toolId === 'erase_image') {
+    const rawScene = String(opts.scene || '').trim();
+    const area = opts.selected_area as EraseBox | undefined;
+    const standardScene =
+      rawScene === 'full_screen_icon_erase' || rawScene === 'full_screen_text_erase' || rawScene === 'selected_area_erase'
+        ? rawScene
+        : area
+          ? 'selected_area_erase'
+          : 'full_screen_text_erase';
+
+    const body: Record<string, unknown> = {
+      image_url: params.mediaUrl,
+      tool_version: 'standard',
+      standard_scene: standardScene,
+      output_format: 'png',
+    };
+    if (standardScene === 'selected_area_erase' && area) {
+      body.selected_area = area;
+    }
+
+    const resp = await fetchFn(`${base}/api/v1/tools-sync/erase-image`, {
+      method: 'POST',
+      headers: mediaKitHeaders(cfg.apiKey),
+      body: JSON.stringify(body),
+    });
+    const payload = (await resp.json()) as Record<string, unknown>;
+    if (!resp.ok) {
+      throw new Error(`图片消除失败（HTTP ${resp.status}）：${extractMediaKitError(payload) || ''}`);
+    }
+    const err = extractMediaKitError(payload);
+    if (err) throw new Error(`图片消除失败：${err}`);
+    const resObj = (payload.result || payload.data || payload) as Record<string, unknown>;
+    const imageUrl = String(resObj.image_url || payload.image_url || '').trim();
+    if (!imageUrl) throw new Error('图片消除未返回结果地址');
+    return {
+      isSyncCompleted: true,
+      taskId: String(payload.task_id || ''),
+      resultUrl: imageUrl,
+      stageMessage: '火山引擎 AI 图片无痕消除完成',
+    };
   }
 
-  const resp = await fetchFn(`${cfg.baseUrl.replace(/\/$/, '')}/api/v1/tools/erase-video-subtitle-pro`, {
+  let endpointPath = '/api/v1/tools/erase-video-subtitle-pro';
+  let body: Record<string, unknown> = {};
+  let stageMessage = '火山引擎 AI MediaKit 正在处理…';
+
+  if (toolId === 'erase_watermark') {
+    const mode = selectEraseMode(params.target);
+    const boxes = inferRegionBoxFromText(params.target, params.tapX, params.tapY);
+    endpointPath = '/api/v1/tools/erase-video-subtitle-pro';
+    body = {
+      video_url: params.mediaUrl,
+      mode,
+      model_version: cfg.modelVersion || 'v5',
+      output_encode_mode: cfg.outputEncodeMode || 'Quality',
+    };
+    if (boxes && boxes.length > 0) body.erase_ratio_location = boxes;
+    stageMessage = `火山引擎 AI MediaKit v5（${mode}）正在识别并无痕重绘…`;
+  } else if (toolId === 'enhance_video') {
+    endpointPath = '/api/v1/tools/enhance-video';
+    const style = opts.enhance_style === 'natural' ? 'natural' : 'hd';
+    const scene = typeof opts.scene === 'string' && ['common', 'ugc', 'short_series', 'aigc', 'old_film'].includes(opts.scene)
+      ? opts.scene
+      : 'common';
+    body = {
+      video_url: params.mediaUrl,
+      tool_version: 'standard',
+      enhance_style: style,
+      scene,
+      bitrate_level: 'high',
+      resolution: params.resolutionTier === '4k' ? '4k' : '1080p',
+    };
+    stageMessage = '火山引擎 AI 正在进行超清画质增强与去噪锐化…';
+  } else if (toolId === 'auto_subtitle') {
+    endpointPath = '/api/v1/tools/asr-subtitles';
+    body = {
+      video_url: params.mediaUrl,
+    };
+    if (typeof opts.language === 'string' && opts.language) {
+      body.language = opts.language;
+    }
+    stageMessage = '第 1/2 步：火山引擎 ASR 正在精准识别语音时间轴…';
+  } else if (toolId === 'portrait_matte') {
+    endpointPath = '/api/v1/tools/matte-portrait-video';
+    const bg = typeof opts.background_color === 'string' && ['green', 'white', 'black'].includes(opts.background_color)
+      ? opts.background_color
+      : 'green';
+    body = {
+      video_url: params.mediaUrl,
+      format: 'MP4',
+      background_color: bg,
+    };
+    stageMessage = '火山引擎 AI 正在逐帧精准抠出人像并合成背景…';
+  }
+
+  const resp = await fetchFn(`${base}${endpointPath}`, {
     method: 'POST',
     headers: mediaKitHeaders(cfg.apiKey),
     body: JSON.stringify(body),
   });
   const payload = (await resp.json()) as Record<string, unknown>;
   if (!resp.ok) {
-    throw new Error(`AI MediaKit 提交擦除失败（HTTP ${resp.status}）：${extractMediaKitError(payload) || ''}`);
+    throw new Error(`AI MediaKit 提交失败（HTTP ${resp.status}）：${extractMediaKitError(payload) || ''}`);
   }
   const err = extractMediaKitError(payload);
   if (err) {
-    throw new Error(`AI MediaKit 提交擦除失败：${err}`);
+    throw new Error(`AI MediaKit 提交失败：${err}`);
   }
   const result = (payload.result || payload.data || {}) as Record<string, unknown>;
   const taskId = String(payload.task_id || result.task_id || payload.id || '').trim();
   if (!taskId) {
     throw new Error('AI MediaKit 未返回 task_id');
   }
-  return { taskId, mode };
+  return {
+    isSyncCompleted: false,
+    taskId,
+    resultUrl: null,
+    stageMessage,
+  };
+}
+
+export async function submitBurnSubtitles(
+  cfg: MediaKitConfig,
+  videoUrl: string,
+  subtitles: SubtitleCue[],
+  options: Record<string, unknown> = {},
+  fetchFn: typeof fetch = fetch,
+): Promise<string> {
+  const base = cfg.baseUrl.replace(/\/$/, '');
+  const cleanSubs = subtitles
+    .filter((s) => s && typeof s.subtitle_text === 'string' && s.subtitle_text.trim().length > 0 && s.end_time > s.start_time)
+    .map((s) => ({
+      subtitle_text: s.subtitle_text.trim(),
+      start_time: Number(s.start_time),
+      end_time: Number(s.end_time),
+    }));
+  if (cleanSubs.length === 0) {
+    throw new Error('未在视频中识别到有效人声对白，无法生成字幕');
+  }
+
+  const pos =
+    typeof options.subtitle_pos_preset === 'string' &&
+    ['bottom_center', 'top_center', 'center', 'lower_third'].includes(options.subtitle_pos_preset)
+      ? options.subtitle_pos_preset
+      : 'bottom_center';
+  const fontType =
+    typeof options.subtitle_font_type === 'string' &&
+    ['sy_black', 'pm_zhengdao', 'zhanku_kuaile'].includes(options.subtitle_font_type)
+      ? options.subtitle_font_type
+      : 'sy_black';
+
+  const resp = await fetchFn(`${base}/api/v1/tools/add-subtitle-to-video`, {
+    method: 'POST',
+    headers: mediaKitHeaders(cfg.apiKey),
+    body: JSON.stringify({
+      video_url: videoUrl,
+      subtitles: cleanSubs,
+      subtitle_pos_preset: pos,
+      subtitle_font_type: fontType,
+      subtitle_font_color: '#FFFFFFFF',
+    }),
+  });
+  const payload = (await resp.json()) as Record<string, unknown>;
+  if (!resp.ok) {
+    throw new Error(`字幕烧录提交失败（HTTP ${resp.status}）：${extractMediaKitError(payload) || ''}`);
+  }
+  const err = extractMediaKitError(payload);
+  if (err) throw new Error(`字幕烧录提交失败：${err}`);
+  const result = (payload.result || payload.data || {}) as Record<string, unknown>;
+  const taskId = String(payload.task_id || result.task_id || payload.id || '').trim();
+  if (!taskId) throw new Error('字幕烧录未返回 task_id');
+  return taskId;
 }
 
 export interface MediaKitTaskStatus {
   status: 'running' | 'completed' | 'failed';
   rawStatus: string;
   videoUrl: string | null;
+  subtitles: SubtitleCue[] | null;
   errorMessage: string | null;
 }
 
@@ -393,24 +550,22 @@ export async function queryMediaKitTask(
   const rawStatus = String(payload.status || result.status || '').trim().toLowerCase();
 
   if (rawStatus === 'completed' || rawStatus === 'succeeded' || rawStatus === 'success' || rawStatus === 'finished') {
-    const videoUrl = String(payload.video_url || result.video_url || result.output_url || '').trim() || null;
-    if (!videoUrl) {
-      return {
-        status: 'failed',
-        rawStatus,
-        videoUrl: null,
-        errorMessage: 'AI MediaKit 任务完成但未返回视频地址',
-      };
-    }
-    return { status: 'completed', rawStatus, videoUrl, errorMessage: null };
+    const videoUrl = String(payload.video_url || result.video_url || result.image_url || result.output_url || '').trim() || null;
+    const rawSubs = Array.isArray(result.subtitles)
+      ? (result.subtitles as SubtitleCue[])
+      : Array.isArray(payload.subtitles)
+        ? (payload.subtitles as SubtitleCue[])
+        : null;
+    return { status: 'completed', rawStatus, videoUrl, subtitles: rawSubs, errorMessage: null };
   }
   if (rawStatus === 'failed' || rawStatus === 'canceled' || rawStatus === 'cancelled' || rawStatus === 'error') {
     return {
       status: 'failed',
       rawStatus,
       videoUrl: null,
-      errorMessage: extractMediaKitError(payload) || `云端擦除任务失败（${rawStatus}）`,
+      subtitles: null,
+      errorMessage: extractMediaKitError(payload) || `云端处理任务失败（${rawStatus}）`,
     };
   }
-  return { status: 'running', rawStatus: rawStatus || 'running', videoUrl: null, errorMessage: null };
+  return { status: 'running', rawStatus: rawStatus || 'running', videoUrl: null, subtitles: null, errorMessage: null };
 }

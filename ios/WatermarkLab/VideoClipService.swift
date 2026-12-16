@@ -80,13 +80,14 @@ enum VideoClipService {
         return CGSize(width: ew, height: eh)
     }
 
-    /// 仅切出目标时间段（自动转正方向、按需限制长边与 30fps、并剥离音轨）以最小化上传流量与 GPU 费用。
+    /// 仅切出目标时间段（自动转正方向、按需限制长边与 30fps；默认剥离音轨省流量，AI 自动字幕模式开启 keepAudio）。
     static func sliceClip(
         source: URL,
         start: Double,
         end: Double,
         maxLongSide: CGFloat = 1920,
-        cap30FPS: Bool = true
+        cap30FPS: Bool = true,
+        keepAudio: Bool = false
     ) async throws -> URL {
         try Task.checkCancellation()
         guard start.isFinite, end.isFinite, end > start + 0.05 else {
@@ -120,6 +121,15 @@ enum VideoClipService {
             throw RepairError.message("无法创建切片视频轨道。")
         }
         try compVideo.insertTimeRange(range, of: videoTrack, at: .zero)
+
+        if keepAudio,
+           let audioTrack = try await asset.loadTracks(withMediaType: .audio).first,
+           let compAudio = composition.addMutableTrack(
+               withMediaType: .audio,
+               preferredTrackID: kCMPersistentTrackID_Invalid
+           ) {
+            try? compAudio.insertTimeRange(range, of: audioTrack, at: .zero)
+        }
 
         let (upright, displaySize) = normalizedTopLeftTransform(naturalSize: natural, preferred: preferred)
         let renderSize = evenSize(displaySize, maxLongSide: maxLongSide)

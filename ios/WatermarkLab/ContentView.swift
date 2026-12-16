@@ -4,75 +4,63 @@ import UniformTypeIdentifiers
 
 struct ContentView: View {
     @StateObject private var model = VideoEditorModel()
-    @State private var photoItem: PhotosPickerItem?
-    @State private var importing = false
-    @State private var comparing = false
+    @State private var navPath: [AIToolID] = []
     @State private var showingSettings = false
     @State private var showingHistory = false
     @Environment(\.scenePhase) private var scenePhase
 
+    private let gridColumns = [
+        GridItem(.flexible(), spacing: 14),
+        GridItem(.flexible(), spacing: 14),
+    ]
+
     var body: some View {
-        NavigationStack {
-            Group {
-                if model.source == nil {
-                    welcomeView
-                } else {
-                    editorView
-                }
-            }
-            .background(Color.platformGroupedBackground)
-            .navigationTitle("净帧 · AI 消除")
-            .inlineNavigationTitleIfSupported()
-            .toolbar {
-                ToolbarItem(placement: .platformLeading) {
-                    Button {
-                        showingHistory = true
-                    } label: {
-                        Image(systemName: "clock.arrow.circlepath")
-                    }
-                    .accessibilityLabel("历史与存储")
-                }
-
-                ToolbarItemGroup(placement: .platformTrailing) {
-                    Button {
-                        model.showPaywall = true
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "bolt.fill")
-                            Text("\(model.wallet?.creditsBalance ?? 10)")
-                                .monospacedDigit()
-                        }
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(.teal.opacity(0.15), in: Capsule())
-                    }
-                    .accessibilityLabel("算力点数与会员")
-
-                    if model.source != nil && !model.isProcessing {
-                        Menu {
-                            PhotosPicker(selection: $photoItem, matching: .videos, photoLibrary: .shared()) {
-                                Label("从相册换视频", systemImage: "photo.on.rectangle")
-                            }
-                            Button {
-                                importing = true
-                            } label: {
-                                Label("从文件导入", systemImage: "folder")
-                            }
+        NavigationStack(path: $navPath) {
+            homeToolboxView
+                .background(Color.platformGroupedBackground)
+                .navigationTitle("净帧 · AI 工坊")
+                .inlineNavigationTitleIfSupported()
+                .toolbar {
+                    ToolbarItem(placement: .platformLeading) {
+                        Button {
+                            showingHistory = true
                         } label: {
-                            Image(systemName: "arrow.triangle.2.circlepath.video")
+                            Image(systemName: "clock.arrow.circlepath")
                         }
-                        .accessibilityLabel("更换视频")
+                        .accessibilityLabel("历史与存储")
                     }
 
-                    Button {
-                        showingSettings = true
-                    } label: {
-                        Image(systemName: "slider.horizontal.3")
+                    ToolbarItemGroup(placement: .platformTrailing) {
+                        Button {
+                            model.showPaywall = true
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "bolt.fill")
+                                Text("\(model.wallet?.creditsBalance ?? 10)")
+                                    .monospacedDigit()
+                            }
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Color.teal.opacity(0.15), in: Capsule())
+                        }
+                        .accessibilityLabel("算力点数与会员")
+
+                        Button {
+                            showingSettings = true
+                        } label: {
+                            Image(systemName: "slider.horizontal.3")
+                        }
+                        .accessibilityLabel("设置")
                     }
-                    .accessibilityLabel("设置")
                 }
-            }
+                .navigationDestination(for: AIToolID.self) { tool in
+                    if tool.isImageTool {
+                        ImageEraserView(model: model)
+                    } else {
+                        VideoToolWorkspaceView(model: model, tool: tool)
+                    }
+                }
         }
         .tint(.teal)
         .overlay(alignment: .top) {
@@ -88,6 +76,258 @@ struct ContentView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: model.toastMessage)
+        .onChange(of: scenePhase) { _, phase in
+            model.handleScenePhaseChange(phase)
+        }
+        .alert("提示", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
+            Button("知道了") { model.errorMessage = nil }
+        } message: {
+            Text(model.errorMessage ?? "")
+        }
+        .sheet(isPresented: $showingSettings) {
+            SettingsSheet(model: model)
+        }
+        .sheet(isPresented: $showingHistory) {
+            HistorySheet(model: model)
+        }
+        .sheet(isPresented: $model.showPaywall) {
+            PaywallView(model: model)
+        }
+    }
+
+    // MARK: - 首页：AI 功能菜单网格
+
+    private var homeToolboxView: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                walletBannerCard
+
+                if let pending = model.pendingSnapshot {
+                    Button {
+                        if let t = AIToolID(rawValue: pending.toolId) {
+                            model.selectTool(t)
+                            navPath.append(t)
+                        }
+                    } label: {
+                        HStack(spacing: 10) {
+                            ProgressView().controlSize(.small)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("云端任务仍在处理中，点击查看进度")
+                                    .font(.subheadline.weight(.semibold))
+                                Text(model.stageMessage)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(14)
+                        .background(Color.teal.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("选择 AI 工具")
+                        .font(.headline)
+
+                    LazyVGrid(columns: gridColumns, spacing: 14) {
+                        ForEach(AIToolID.allCases) { tool in
+                            toolMenuCard(tool)
+                        }
+                    }
+                }
+
+                if !model.history.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text("最近成片")
+                                .font(.headline)
+                            Spacer()
+                            Button("全部记录") {
+                                showingHistory = true
+                            }
+                            .font(.caption.weight(.semibold))
+                        }
+                        ForEach(model.history.prefix(3)) { item in
+                            HStack(spacing: 12) {
+                                Image(systemName: "film.fill")
+                                    .foregroundStyle(.teal)
+                                    .frame(width: 36, height: 36)
+                                    .background(Color.teal.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.name)
+                                        .font(.subheadline.weight(.medium))
+                                        .lineLimit(1)
+                                    Text("\(item.formattedSize) · \(item.createdAt, style: .relative)")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Button {
+                                    model.saveVideoToPhotos(item.url)
+                                } label: {
+                                    Image(systemName: "square.and.arrow.down")
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
+                            .padding(12)
+                            .background(.background, in: RoundedRectangle(cornerRadius: 14))
+                        }
+                    }
+                }
+            }
+            .padding()
+        }
+    }
+
+    private var walletBannerCard: some View {
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Text("火山引擎 AI 视频工坊")
+                        .font(.subheadline.weight(.semibold))
+                    if model.wallet?.isPro == true {
+                        Text("PRO")
+                            .font(.caption2.bold())
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.teal, in: Capsule())
+                    }
+                }
+                Text(model.wallet?.appleLinked == true
+                     ? "已登录 Apple ID · 跨端积分互通"
+                     : "剩余 \(model.wallet?.creditsBalance ?? 10) 点 · 失败 100% 自动退点")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button {
+                model.showPaywall = true
+            } label: {
+                Text("充值点数")
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.teal)
+        }
+        .padding(14)
+        .background(.background, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func toolMenuCard(_ tool: AIToolID) -> some View {
+        Button {
+            model.selectTool(tool)
+            navPath.append(tool)
+        } label: {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Image(systemName: tool.iconName)
+                        .font(.title2.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 50, height: 50)
+                        .background(tool.accentColor.gradient, in: Circle())
+                    Spacer()
+                    Text(tool.badge)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(tool.accentColor)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(tool.accentColor.opacity(0.12), in: Capsule())
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(tool.title)
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                    Text(tool.shortSubtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                HStack {
+                    Text(tool.priceHint)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Image(systemName: "arrow.right.circle.fill")
+                        .font(.subheadline)
+                        .foregroundStyle(tool.accentColor.opacity(0.85))
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.background, in: RoundedRectangle(cornerRadius: 18))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - 专属视频工具工作台（去字幕水印 / 画质增强 / AI 自动字幕 / 人像抠图）
+
+struct VideoToolWorkspaceView: View {
+    @ObservedObject var model: VideoEditorModel
+    let tool: AIToolID
+
+    @State private var photoItem: PhotosPickerItem?
+    @State private var importing = false
+    @State private var comparing = false
+
+    var body: some View {
+        Group {
+            if model.source == nil {
+                importPromptView
+            } else {
+                editorContentView
+            }
+        }
+        .background(Color.platformGroupedBackground)
+        .navigationTitle(tool.title)
+        .inlineNavigationTitleIfSupported()
+        .onAppear {
+            model.selectTool(tool)
+        }
+        .toolbar {
+            ToolbarItemGroup(placement: .platformTrailing) {
+                if model.source != nil && !model.isProcessing {
+                    Menu {
+                        PhotosPicker(selection: $photoItem, matching: .videos, photoLibrary: .shared()) {
+                            Label("从相册换视频", systemImage: "photo.on.rectangle")
+                        }
+                        Button {
+                            importing = true
+                        } label: {
+                            Label("从文件导入", systemImage: "folder")
+                        }
+                    } label: {
+                        Image(systemName: "arrow.triangle.2.circlepath.video")
+                    }
+                    .accessibilityLabel("更换视频")
+                }
+
+                Button {
+                    model.showPaywall = true
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "bolt.fill")
+                        Text("\(model.wallet?.creditsBalance ?? 10)").monospacedDigit()
+                    }
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(tool.accentColor.opacity(0.15), in: Capsule())
+                }
+            }
+        }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.movie, .video], allowsMultipleSelection: false) { result in
             switch result {
             case .success(let urls):
@@ -110,14 +350,6 @@ struct ContentView: View {
                 photoItem = nil
             }
         }
-        .onChange(of: scenePhase) { _, phase in
-            model.handleScenePhaseChange(phase)
-        }
-        .alert("提示", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
-            Button("知道了") { model.errorMessage = nil }
-        } message: {
-            Text(model.errorMessage ?? "")
-        }
         .sheet(isPresented: $comparing) {
             if let source = model.source, let result = model.result {
                 ComparisonView(
@@ -130,35 +362,26 @@ struct ContentView: View {
                 )
             }
         }
-        .sheet(isPresented: $showingSettings) {
-            SettingsSheet(model: model)
-        }
-        .sheet(isPresented: $showingHistory) {
-            HistorySheet(model: model)
-        }
-        .sheet(isPresented: $model.showPaywall) {
-            PaywallView(model: model)
-        }
     }
 
-    // MARK: - 欢迎导入页
-
-    private var welcomeView: some View {
+    private var importPromptView: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("对话式 AI 视频消除")
-                        .font(.title.bold())
-                    Text("一句话告诉 AI 去掉哪里 → 手机按需切片 → 云端时空无痕重绘 → 本地无缝拼回原片")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Label("Grounded-SAM 2 自动追踪 + ProPainter 时空重绘 · 告别手动框选与马赛克",
-                          systemImage: "sparkles")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.teal)
+            VStack(spacing: 18) {
+                HStack(spacing: 12) {
+                    Image(systemName: tool.iconName)
+                        .font(.title2.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 52, height: 52)
+                        .background(tool.accentColor.gradient, in: Circle())
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(tool.title).font(.title3.bold())
+                        Text(tool.shortSubtitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
                 }
                 .padding()
-                .frame(maxWidth: .infinity, alignment: .leading)
                 .background(.background, in: RoundedRectangle(cornerRadius: 16))
 
                 VStack(spacing: 12) {
@@ -168,6 +391,7 @@ struct ContentView: View {
                             .padding(.vertical, 6)
                     }
                     .buttonStyle(.borderedProminent)
+                    .tint(tool.accentColor)
 
                     Button {
                         importing = true
@@ -187,129 +411,150 @@ struct ContentView: View {
                 }
                 .disabled(model.isImporting || photoItem != nil)
 
-                VStack(alignment: .leading, spacing: 8) {
-                    Label("端云省流省算力流程", systemImage: "arrow.triangle.2.circlepath")
+                VStack(alignment: .leading, spacing: 6) {
+                    Label("端云协同省流省算力", systemImage: "bolt.shield")
                         .font(.subheadline.weight(.semibold))
-                    Text("1. 自然语言指令（如「去掉第 3 到 8 秒后面的路人」），也支持轻点画面辅助定位。\n2. 手机本地只切目标几秒并剥离音轨，绝不上传整部大视频。\n3. 云端完成追踪重绘后下载回手机，本地无缝拼回完整原音轨。")
+                        .foregroundStyle(tool.accentColor)
+                    Text("• 手机本地按需切出目标片段（单次最长 15 秒），不传整部大视频；\n• 云端由火山引擎 AI MediaKit 专业引擎处理，完成后无缝拼回原片并保留完整音轨；\n• 切去微信或锁屏不丢单，回到 App 自动续传进度；失败 100% 自动退还点数。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
                 .padding()
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(.background, in: RoundedRectangle(cornerRadius: 16))
-
-                if !model.history.isEmpty {
-                    Button {
-                        showingHistory = true
-                    } label: {
-                        HStack {
-                            Label("查看历史成片（\(model.history.count) 个视频）", systemImage: "clock.arrow.circlepath")
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                        }
-                        .font(.subheadline.weight(.medium))
-                        .padding()
-                        .background(.background, in: RoundedRectangle(cornerRadius: 16))
-                    }
-                    .buttonStyle(.plain)
-                }
             }
-            .padding(20)
+            .padding()
         }
     }
 
-    // MARK: - 对话式端云编辑器
+    private var editorContentView: some View {
+        ScrollView {
+            VStack(spacing: 14) {
+                previewCard
+                toolOptionsCard
+                if tool == .eraseWatermark {
+                    conversationalCard
+                }
+                clipQuoteCard
+                actionCard
+            }
+            .padding()
+        }
+    }
 
-    private var editorView: some View {
+    private var previewCard: some View {
         VStack(spacing: 10) {
-            if let meta = model.metadata {
-                metadataBar(meta)
+            ZStack {
+                Color.black.opacity(0.92)
+                if let thumb = model.thumbnail {
+                    GeometryReader { geo in
+                        Image(platformImage: thumb)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: geo.size.width, height: geo.size.height)
+                            .overlay {
+                                if tool == .eraseWatermark, let pt = model.tapPoint {
+                                    Circle()
+                                        .stroke(Color.teal, lineWidth: 2.5)
+                                        .background(Circle().fill(Color.teal.opacity(0.22)))
+                                        .frame(width: 34, height: 34)
+                                        .position(x: pt.x * geo.size.width, y: pt.y * geo.size.height)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                            .onTapGesture { location in
+                                guard tool == .eraseWatermark, !model.isProcessing else { return }
+                                let nx = max(0, min(1, location.x / max(1, geo.size.width)))
+                                let ny = max(0, min(1, location.y / max(1, geo.size.height)))
+                                model.tapPoint = CGPoint(x: nx, y: ny)
+                            }
+                    }
+                } else {
+                    ProgressView().tint(.white)
+                }
             }
-
-            if let thumbnail = model.thumbnail {
-                TapTargetPreviewView(
-                    image: thumbnail,
-                    tapPoint: $model.tapPoint,
-                    isInteractive: !model.isProcessing
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
+            .frame(height: 290)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
 
             TimelineScrubberView(model: model)
 
-            if model.isProcessing {
-                processingCard
-            } else {
-                chatPromptArea
-                if let result = model.result {
-                    compactResultBanner(result)
-                }
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-    }
-
-    private func metadataBar(_ meta: VideoMetadata) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                Label("\(meta.width)×\(meta.height)", systemImage: "aspectratio")
-                Text("· \(Int(round(meta.nominalFrameRate)))fps")
-                Text("· \(meta.formattedSize)")
-                if meta.isHDR {
-                    Text("HDR→SDR")
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(.orange.opacity(0.15), in: Capsule())
-                        .foregroundStyle(.orange)
-                }
-                if model.demoMode {
-                    Text("本地演示模式")
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(.orange.opacity(0.15), in: Capsule())
-                        .foregroundStyle(.orange)
-                }
-            }
-            .font(.caption2.monospacedDigit())
-            .foregroundStyle(.secondary)
-        }
-    }
-
-    private var chatPromptArea: some View {
-        VStack(spacing: 8) {
-            // 快捷提示词 + 最新回复气泡
-            if let lastReply = model.messages.last {
-                HStack(spacing: 6) {
-                    Image(systemName: lastReply.isUser ? "person.fill" : "sparkles")
-                        .foregroundStyle(.teal)
-                    Text(lastReply.text)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                    Spacer()
-                }
-            }
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(["去掉第0到5秒右上角水印", "把当前位置后5秒路人去掉", "擦除底部字幕"], id: \.self) { chip in
-                        Button(chip) {
-                            model.sendPrompt(chip)
-                        }
+            if tool == .eraseWatermark {
+                HStack {
+                    Text(model.tapPoint == nil ? "可选：轻点画面指定固定水印位置；滚动水印无需点选" : "已锁定局部区域（点击右侧清除可恢复全画面识别）")
                         .font(.caption2)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
-                        .background(Color.platformSecondaryFill, in: Capsule())
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    if model.tapPoint != nil {
+                        Button("清除标记") { model.tapPoint = nil }
+                            .font(.caption2.weight(.semibold))
                     }
                 }
             }
+        }
+        .padding(12)
+        .background(.background, in: RoundedRectangle(cornerRadius: 16))
+    }
 
-            // 对话输入框
+    @ViewBuilder
+    private var toolOptionsCard: some View {
+        if tool == .enhanceVideo {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("画质增强风格").font(.subheadline.weight(.semibold))
+                Picker("风格", selection: $model.enhanceStyle) {
+                    ForEach(EnhanceStyle.allCases) { st in
+                        Text(st.title).tag(st)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .disabled(model.isProcessing)
+            }
+            .padding()
+            .background(.background, in: RoundedRectangle(cornerRadius: 16))
+        } else if tool == .portraitMatte {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("抠图替换背景色").font(.subheadline.weight(.semibold))
+                Picker("背景色", selection: $model.portraitBg) {
+                    ForEach(PortraitMatteBackground.allCases) { bg in
+                        Text(bg.title).tag(bg)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .disabled(model.isProcessing)
+            }
+            .padding()
+            .background(.background, in: RoundedRectangle(cornerRadius: 16))
+        } else if tool == .autoSubtitle {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("字幕显示位置（自动保留原片人声做 ASR 语音识别）").font(.subheadline.weight(.semibold))
+                Picker("位置", selection: $model.subtitlePos) {
+                    ForEach(SubtitlePositionPreset.allCases) { pos in
+                        Text(pos.title).tag(pos)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .disabled(model.isProcessing)
+            }
+            .padding()
+            .background(.background, in: RoundedRectangle(cornerRadius: 16))
+        }
+    }
+
+    private var conversationalCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("一句话指定要去掉的水印或字幕", systemImage: "bubble.left.and.text.bubble.right.fill")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.teal)
+
+            if let lastReply = model.messages.last {
+                Text(lastReply.text)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             HStack(spacing: 8) {
-                TextField("说一句话，例：把第3到9秒路人去掉", text: $model.promptInput)
+                TextField(tool.defaultPromptPlaceholder, text: $model.promptInput)
                     .textFieldStyle(.roundedBorder)
-                    .submitLabel(.send)
+                    .disabled(model.isProcessing || model.isParsingIntent)
                     .onSubmit { model.sendPrompt() }
 
                 Button {
@@ -318,228 +563,135 @@ struct ContentView: View {
                     if model.isParsingIntent {
                         ProgressView().controlSize(.small)
                     } else {
-                        Image(systemName: "arrow.up.circle.fill")
-                            .font(.title2)
+                        Text("解析")
                     }
-                }
-                .disabled(model.promptInput.trimmingCharacters(in: .whitespaces).isEmpty || model.isParsingIntent)
-            }
-
-            // 解析结果与消费确认卡片
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
-                    Text("片段 \(model.draftStart, specifier: "%.1f")s ~ \(model.draftEnd, specifier: "%.1f")s（\(model.clipDuration, specifier: "%.1f")s）")
-                        .font(.caption.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(model.exceedsMaxDuration ? .red : .primary)
-                    Spacer()
-                    Button("设起点") { model.setDraftStartToCurrent() }
-                        .buttonStyle(.bordered)
-                        .controlSize(.mini)
-                    Button("设终点") { model.setDraftEndToCurrent() }
-                        .buttonStyle(.bordered)
-                        .controlSize(.mini)
-                }
-
-                HStack(spacing: 8) {
-                    Text("目标: \(model.draftTarget)")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    Spacer()
-                    Picker("清晰度", selection: Binding(
-                        get: { model.resolutionTier },
-                        set: { model.resolutionTier = $0; model.recomputeQuote() }
-                    )) {
-                        Text("1080p").tag(ExportResolutionTier.hd1080p)
-                        Text("4K 2×").tag(ExportResolutionTier.uhd4k)
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(width: 120)
-                }
-
-                HStack(spacing: 10) {
-                    if model.exceedsMaxDuration {
-                        Text("单次上限 15 秒，请缩短区间")
-                            .font(.caption)
-                            .foregroundStyle(.red)
-                    } else if let q = model.quote {
-                        Label(
-                            model.demoMode
-                                ? "本地演示（不扣点数）"
-                                : "预计消耗 \(q.totalCredits) 点（\(q.billableSeconds)s × 2点 × \(q.resolutionMultiplier, specifier: "%.0f")x）",
-                            systemImage: "bolt.fill"
-                        )
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(q.sufficientCredits ? .teal : .orange)
-                    }
-
-                    Spacer()
-
-                    Button {
-                        model.executeRemoval()
-                    } label: {
-                        if !model.demoMode && (model.quote?.sufficientCredits == false) {
-                            Label("点数不足 · 去充值", systemImage: "crown.fill")
-                        } else {
-                            Label(model.demoMode ? "演示切片拼接" : "开始 AI 消除", systemImage: "wand.and.stars")
-                        }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!model.canExecute)
-                }
-            }
-            .padding(10)
-            .background(.background, in: RoundedRectangle(cornerRadius: 12))
-        }
-    }
-
-    private var processingCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ProgressView(value: model.progressFraction)
-            Text(model.stageMessage)
-                .font(.subheadline.weight(.medium))
-            HStack {
-                Text("云端失败将自动全额退还点数")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Button("取消", role: .destructive) { model.cancel() }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-            }
-        }
-        .padding(12)
-        .background(.background, in: RoundedRectangle(cornerRadius: 14))
-    }
-
-    private func compactResultBanner(_ result: VideoResult) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Label(
-                    result.isDemoOutput
-                        ? "演示成片就绪 · \(result.totalDuration, specifier: "%.1f")s"
-                        : "消除完成 · 已保留完整音轨（\(result.processingSeconds, specifier: "%.1f")s）",
-                    systemImage: "checkmark.circle.fill"
-                )
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.teal)
-                Spacer()
-                Text(ByteCountFormatter.string(fromByteCount: result.fileSizeBytes, countStyle: .file))
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
-            HStack(spacing: 8) {
-                Button { comparing = true } label: {
-                    Label("对比", systemImage: "play.rectangle")
-                        .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                .controlSize(.small)
+                .disabled(model.promptInput.trimmingCharacters(in: .whitespaces).isEmpty || model.isProcessing || model.isParsingIntent)
+            }
 
-                Button { model.saveResultToPhotos() } label: {
-                    if model.isSavingToPhotos {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Label(model.savedToPhotos ? "已存" : "存相册",
-                              systemImage: model.savedToPhotos ? "checkmark" : "square.and.arrow.down")
-                            .frame(maxWidth: .infinity)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(["把前 5 秒的滚动水印去掉", "去掉全程底部字幕", "擦掉右上角文字角标"], id: \.self) { chip in
+                        Button(chip) { model.sendPrompt(chip) }
+                            .font(.caption)
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .disabled(model.isProcessing)
                     }
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .disabled(model.isSavingToPhotos)
-
-                ShareLink(item: result.url) {
-                    Label("导出", systemImage: "square.and.arrow.up")
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-
-                #if os(macOS)
-                Button {
-                    PlatformActions.revealInFinder(result.url)
-                } label: {
-                    Image(systemName: "folder")
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .help("在访达中显示")
-                #endif
-
-                if let logURL = model.logURL {
-                    ShareLink(item: logURL) {
-                        Image(systemName: "doc.text")
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .accessibilityLabel("分享诊断日志")
                 }
             }
         }
-        .padding(10)
-        .background(.background, in: RoundedRectangle(cornerRadius: 14))
+        .padding()
+        .background(.background, in: RoundedRectangle(cornerRadius: 16))
     }
-}
 
-/// 支持轻点视频画面标记目标位置（辅助 Grounded-SAM 2 精准定位）。
-private struct TapTargetPreviewView: View {
-    let image: PlatformImage
-    @Binding var tapPoint: CGPoint?
-    let isInteractive: Bool
-
-    var body: some View {
-        GeometryReader { proxy in
-            let fitRect = FrameGeometry.aspectFit(content: image.size, in: proxy.size)
-            ZStack(alignment: .topLeading) {
-                Color.black
-
-                Image(platformImage: image)
-                    .resizable()
-                    .frame(width: fitRect.width, height: fitRect.height)
-                    .offset(x: fitRect.minX, y: fitRect.minY)
-                    .contentShape(Rectangle())
-                    .gesture(
-                        DragGesture(minimumDistance: 0)
-                            .onEnded { value in
-                                guard isInteractive, fitRect.width > 1, fitRect.height > 1 else { return }
-                                let nx = min(1, max(0, (value.location.x - fitRect.minX) / fitRect.width))
-                                let ny = min(1, max(0, (value.location.y - fitRect.minY) / fitRect.height))
-                                tapPoint = CGPoint(x: nx, y: ny)
-                            }
-                    )
-
-                if let tapPoint {
-                    Circle()
-                        .fill(.teal.opacity(0.35))
-                        .overlay(Circle().stroke(.white, lineWidth: 2))
-                        .frame(width: 24, height: 24)
-                        .position(
-                            x: fitRect.minX + tapPoint.x * fitRect.width,
-                            y: fitRect.minY + tapPoint.y * fitRect.height
-                        )
-                        .allowsHitTesting(false)
-                }
-
-                HStack {
-                    Text(tapPoint == nil ? "轻点画面可辅助标记目标（可选）" : "已标记目标点")
-                        .font(.caption2)
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(.black.opacity(0.55), in: Capsule())
-
-                    if tapPoint != nil {
-                        Button("清除标记") { tapPoint = nil }
-                            .font(.caption2)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(.ultraThinMaterial, in: Capsule())
-                    }
-                    Spacer()
-                }
-                .padding(10)
+    private var clipQuoteCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("处理片段区间")
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                Text(String(format: "%.1fs ~ %.1fs（共 %.1fs）", model.draftStart, model.draftEnd, model.clipDuration))
+                    .font(.caption.monospacedDigit().weight(.semibold))
+                    .foregroundStyle(model.exceedsMaxDuration ? Color.red : tool.accentColor)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 16))
+
+            HStack(spacing: 8) {
+                Button("设为起点") { model.setDraftStartToCurrent() }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(model.isProcessing)
+                Button("设为终点") { model.setDraftEndToCurrent() }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(model.isProcessing)
+                Spacer()
+                if let q = model.quote {
+                    let balanceOK = q.sufficientCredits || model.demoMode
+                    Text(model.demoMode ? "演示模式 0 点" : "预计消耗 \(q.totalCredits) 点")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(balanceOK ? tool.accentColor : Color.orange)
+                }
+            }
+
+            if model.exceedsMaxDuration {
+                Text("单次处理上限为 15 秒，请将区间缩短到 15 秒以内后分段处理。")
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+        }
+        .padding()
+        .background(.background, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private var actionCard: some View {
+        VStack(spacing: 10) {
+            if model.isProcessing {
+                VStack(spacing: 8) {
+                    ProgressView(value: model.progressFraction, total: 1.0)
+                        .tint(tool.accentColor)
+                    HStack {
+                        Text(model.stageMessage)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("取消", role: .destructive) { model.cancel() }
+                            .font(.caption.weight(.semibold))
+                    }
+                }
+                .padding()
+                .background(.background, in: RoundedRectangle(cornerRadius: 14))
+            } else {
+                Button {
+                    model.executeRemoval()
+                } label: {
+                    HStack {
+                        Image(systemName: tool.iconName)
+                        Text(tool.actionButtonTitle)
+                    }
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(tool.accentColor)
+                .disabled(!model.canExecute)
+
+                if let res = model.result {
+                    VStack(spacing: 10) {
+                        HStack {
+                            Label("成片已就绪（\(String(format: "%.1f", res.totalDuration))s）", systemImage: "checkmark.circle.fill")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.teal)
+                            Spacer()
+                            Button("前后对比") { comparing = true }
+                                .font(.caption.weight(.semibold))
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                        }
+
+                        HStack(spacing: 10) {
+                            Button {
+                                model.saveResultToPhotos()
+                            } label: {
+                                Label(model.savedToPhotos ? "已存相册" : "保存到相册", systemImage: model.savedToPhotos ? "checkmark.circle.fill" : "square.and.arrow.down")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(model.isSavingToPhotos)
+
+                            ShareLink(item: res.url) {
+                                Label("分享", systemImage: "square.and.arrow.up")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
+                    .padding()
+                    .background(.background, in: RoundedRectangle(cornerRadius: 16))
+                }
+            }
         }
     }
 }
