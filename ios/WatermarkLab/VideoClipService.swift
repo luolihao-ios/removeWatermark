@@ -1,5 +1,8 @@
 import AVFoundation
+import CoreGraphics
 import CoreMedia
+import CoreText
+import Foundation
 import QuartzCore
 
 enum VideoClipService {
@@ -283,30 +286,35 @@ enum VideoClipService {
         videoComposition.instructions = instructions
 
         if addTrialWatermark {
-            let parentLayer = CALayer()
-            let videoLayer = CALayer()
-            parentLayer.frame = CGRect(origin: .zero, size: renderSize)
-            videoLayer.frame = CGRect(origin: .zero, size: renderSize)
-            parentLayer.addSublayer(videoLayer)
-
-            let badge = CATextLayer()
             let fontSize = max(16, round(min(renderSize.width, renderSize.height) * 0.028))
-            badge.string = "净帧 试用版"
-            badge.fontSize = fontSize
-            badge.foregroundColor = CGColor(red: 1, green: 1, blue: 1, alpha: 0.78)
-            badge.backgroundColor = CGColor(red: 0, green: 0, blue: 0, alpha: 0.36)
-            badge.cornerRadius = 6
-            badge.alignmentMode = .center
-            badge.contentsScale = 2
-            let bw = fontSize * 6.2
-            let bh = fontSize * 1.65
-            badge.frame = CGRect(x: renderSize.width - bw - 18, y: 18, width: bw, height: bh)
-            parentLayer.addSublayer(badge)
+            let bw = ceil(fontSize * 6.4)
+            let bh = ceil(fontSize * 1.7)
+            let watermarkImage = makeTrialWatermarkImage(size: CGSize(width: bw, height: bh), fontSize: fontSize)
+            let animTool: AVVideoCompositionCoreAnimationTool = await MainActor.run {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                defer { CATransaction.commit() }
 
-            videoComposition.animationTool = AVVideoCompositionCoreAnimationTool(
-                postProcessingAsVideoLayer: videoLayer,
-                in: parentLayer
-            )
+                let parentLayer = CALayer()
+                let videoLayer = CALayer()
+                parentLayer.frame = CGRect(origin: .zero, size: renderSize)
+                videoLayer.frame = CGRect(origin: .zero, size: renderSize)
+                parentLayer.addSublayer(videoLayer)
+
+                if let watermarkImage {
+                    let badge = CALayer()
+                    badge.contents = watermarkImage
+                    badge.contentsScale = 2
+                    badge.frame = CGRect(x: renderSize.width - bw - 18, y: 18, width: bw, height: bh)
+                    parentLayer.addSublayer(badge)
+                }
+
+                return AVVideoCompositionCoreAnimationTool(
+                    postProcessingAsVideoLayer: videoLayer,
+                    in: parentLayer
+                )
+            }
+            videoComposition.animationTool = animTool
         }
 
         try FileManager.default.createDirectory(at: HistoryManager.resultsFolder, withIntermediateDirectories: true)
@@ -342,5 +350,47 @@ enum VideoClipService {
             resolutionLabel: resolutionLabel,
             isDemoOutput: isDemoOutput
         )
+    }
+
+    private static func makeTrialWatermarkImage(size: CGSize, fontSize: CGFloat) -> CGImage? {
+        let scale: CGFloat = 2
+        let pixelW = max(2, Int(ceil(size.width * scale)))
+        let pixelH = max(2, Int(ceil(size.height * scale)))
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue).rawValue
+        guard let ctx = CGContext(
+            data: nil,
+            width: pixelW,
+            height: pixelH,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: bitmapInfo
+        ) else {
+            return nil
+        }
+
+        let rect = CGRect(x: 0, y: 0, width: CGFloat(pixelW), height: CGFloat(pixelH))
+        let radius = min(12, CGFloat(pixelH) * 0.25)
+        let bgPath = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+        ctx.addPath(bgPath)
+        ctx.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 0.38))
+        ctx.fillPath()
+
+        let font = CTFontCreateWithName("PingFangSC-Medium" as CFString, fontSize * scale, nil)
+        let attrs: [NSAttributedString.Key: Any] = [
+            NSAttributedString.Key(rawValue: kCTFontAttributeName as String): font,
+            NSAttributedString.Key(rawValue: kCTForegroundColorAttributeName as String): CGColor(red: 1, green: 1, blue: 1, alpha: 0.84),
+        ]
+        let attrString = NSAttributedString(string: "净帧 试用版", attributes: attrs)
+        let line = CTLineCreateWithAttributedString(attrString)
+        let bounds = CTLineGetBoundsWithOptions(line, .useOpticalBounds)
+        ctx.textMatrix = .identity
+        ctx.textPosition = CGPoint(
+            x: (CGFloat(pixelW) - bounds.width) / 2 - bounds.origin.x,
+            y: (CGFloat(pixelH) - bounds.height) / 2 - bounds.origin.y
+        )
+        CTLineDraw(line, ctx)
+        return ctx.makeImage()
     }
 }
