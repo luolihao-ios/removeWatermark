@@ -1,9 +1,9 @@
 import AVFoundation
 import CoreGraphics
+import CoreImage
 import CoreMedia
 import CoreText
 import Foundation
-import QuartzCore
 
 enum VideoClipService {
     static func loadMetadata(for url: URL) async throws -> VideoMetadata {
@@ -285,55 +285,42 @@ enum VideoClipService {
         videoComposition.frameDuration = CMTime(value: 1, timescale: Int32(max(24, min(60, round(nominalFPS)))))
         videoComposition.instructions = instructions
 
-        if addTrialWatermark {
-            let fontSize = max(16, round(min(renderSize.width, renderSize.height) * 0.028))
-            let bw = ceil(fontSize * 6.4)
-            let bh = ceil(fontSize * 1.7)
-            let watermarkImage = makeTrialWatermarkImage(size: CGSize(width: bw, height: bh), fontSize: fontSize)
-            let animTool: AVVideoCompositionCoreAnimationTool = await MainActor.run {
-                CATransaction.begin()
-                CATransaction.setDisableActions(true)
-                defer { CATransaction.commit() }
-
-                let parentLayer = CALayer()
-                let videoLayer = CALayer()
-                parentLayer.frame = CGRect(origin: .zero, size: renderSize)
-                videoLayer.frame = CGRect(origin: .zero, size: renderSize)
-                parentLayer.addSublayer(videoLayer)
-
-                if let watermarkImage {
-                    let badge = CALayer()
-                    badge.contents = watermarkImage
-                    badge.contentsScale = 2
-                    badge.frame = CGRect(x: renderSize.width - bw - 18, y: 18, width: bw, height: bh)
-                    parentLayer.addSublayer(badge)
-                }
-
-                return AVVideoCompositionCoreAnimationTool(
-                    postProcessingAsVideoLayer: videoLayer,
-                    in: parentLayer
-                )
-            }
-            videoComposition.animationTool = animTool
-        }
-
         try FileManager.default.createDirectory(at: HistoryManager.resultsFolder, withIntermediateDirectories: true)
         let outputURL = HistoryManager.resultsFolder
             .appendingPathComponent("消除-\(UUID().uuidString)")
             .appendingPathExtension("mp4")
 
+        let stitchExportURL = addTrialWatermark
+            ? FileManager.default.temporaryDirectory
+                .appendingPathComponent("stitch-raw-\(UUID().uuidString)")
+                .appendingPathExtension("mp4")
+            : outputURL
+        defer {
+            if addTrialWatermark {
+                try? FileManager.default.removeItem(at: stitchExportURL)
+            }
+        }
+
         guard let exporter = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetHighestQuality) else {
             throw RepairError.message("无法初始化成片导出器。")
         }
-        exporter.outputURL = outputURL
+        exporter.outputURL = stitchExportURL
         exporter.outputFileType = .mp4
         exporter.videoComposition = videoComposition
 
         await exporter.export()
         try Task.checkCancellation()
         guard exporter.status == .completed else {
-            try? FileManager.default.removeItem(at: outputURL)
+            try? FileManager.default.removeItem(at: stitchExportURL)
             throw exporter.error ?? RepairError.message("成片本地拼接失败。")
+        }
+
+        if addTrialWatermark {
+            try await applyTrialWatermark(
+                sourceURL: stitchExportURL,
+                destinationURL: outputURL,
+                renderSize: renderSize
+            )
         }
 
         let finalDuration = (try? await AVURLAsset(url: outputURL).load(.duration).seconds) ?? totalDuration
@@ -350,6 +337,58 @@ enum VideoClipService {
             resolutionLabel: resolutionLabel,
             isDemoOutput: isDemoOutput
         )
+    }
+
+    private static func applyTrialWatermark(
+        sourceURL: URL,
+        destinationURL: URL,
+        renderSize: CGSize
+    ) async throws {
+        let asset = AVURLAsset(url: sourceURL)
+        let fontSize = max(16, round(min(renderSize.width, renderSize.height) * 0.028))
+        let bw = ceil(fontSize * 6.4)
+        let bh = ceil(fontSize * 1.7)
+        guard let cgBadge = makeTrialWatermarkImage(size: CGSize(width: bw, height: bh), fontSize: fontSize) else {
+            try FileManager.default.moveItem(at: sourceURL, to: destinationURL)
+            return
+        }
+        let badgeCI = CIImage(cgImage: cgBadge)
+            .transformed(by: CGAffineTransform(scaleX: 0.5, y: 0.5))
+            .transformed(by: CGAffineTransform(translationX: max(0, renderSize.width - bw - 18), y: 18))
+
+        let filterComp: AVVideoComposition = try await withCheckedThrowingContinuation { continuation in
+            AVMutableVideoComposition.videoComposition(
+                with: asset,
+                applyingCIFiltersWithHandler: { request in
+                    let source = request.sourceImage
+                    let composited = badgeCI.composited(over: source).cropped(to: source.extent)
+                    request.finish(with: composited, context: nil)
+                },
+                completionHandler: { composition, error in
+                    if let error {
+                        continuation.resume(throwing: error)
+                    } else if let composition {
+                        continuation.resume(returning: composition)
+                    } else {
+                        continuation.resume(throwing: RepairError.message("无法创建试用版水印合成配置。"))
+                    }
+                }
+            )
+        }
+
+        guard let exporter = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality) else {
+            throw RepairError.message("无法初始化试用版水印导出器。")
+        }
+        exporter.outputURL = destinationURL
+        exporter.outputFileType = .mp4
+        exporter.videoComposition = filterComp
+
+        await exporter.export()
+        try Task.checkCancellation()
+        guard exporter.status == .completed else {
+            try? FileManager.default.removeItem(at: destinationURL)
+            throw exporter.error ?? RepairError.message("试用版水印合成失败。")
+        }
     }
 
     private static func makeTrialWatermarkImage(size: CGSize, fontSize: CGFloat) -> CGImage? {
