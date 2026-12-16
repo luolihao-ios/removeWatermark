@@ -99,7 +99,7 @@ final class VideoEditorModel: ObservableObject {
         IAPProductCatalogItem(productId: "com.luolihao.watermarklab.credits.500", title: "500 点加油包", kind: "consumable", priceUsd: 14.99, credits: 500, periodLabel: "永久有效 · 折合 7.5 折"),
     ]
 
-    private static var persistentSourcesFolder: URL {
+    nonisolated private static var persistentSourcesFolder: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
         return base.appendingPathComponent("WatermarkLab/ActiveSources", isDirectory: true)
