@@ -38,7 +38,7 @@ final class VideoEditorModel: ObservableObject {
     // 对话式意图与时间段
     @Published var promptInput = ""
     @Published var messages: [ChatMessage] = [
-        ChatMessage(isUser: false, text: "导入视频后，可以直接拖动时间区间，或用一句话告诉 AI 要处理的秒数与目标。")
+        ChatMessage(isUser: false, text: "导入视频后，可直接点击下方按钮处理整段视频，或用一句话指定要消除的水印/字幕位置。")
     ]
     @Published var draftStart: Double = 0
     @Published var draftEnd: Double = 5
@@ -91,6 +91,8 @@ final class VideoEditorModel: ObservableObject {
     private var macActivity: NSObjectProtocol?
     #endif
 
+    static let unlimitedBetaMode = true
+
     static let defaultCatalog: [IAPProductCatalogItem] = [
         IAPProductCatalogItem(productId: "com.luolihao.watermarklab.pro.weekly", title: "Pro 连续包周", kind: "subscription", priceUsd: 4.99, credits: 100, periodLabel: "每周发放 100 点（约 50 秒视频处理）"),
         IAPProductCatalogItem(productId: "com.luolihao.watermarklab.pro.monthly", title: "Pro 连续包月", kind: "subscription", priceUsd: 12.99, credits: 300, periodLabel: "每月发放 300 点（约 150 秒视频处理）"),
@@ -131,7 +133,7 @@ final class VideoEditorModel: ObservableObject {
     }
 
     var clipDuration: Double { max(0, draftEnd - draftStart) }
-    var exceedsMaxDuration: Bool { clipDuration > 15.001 }
+    var exceedsMaxDuration: Bool { Self.unlimitedBetaMode ? false : (clipDuration > 15.001) }
     var canExecute: Bool {
         source != nil && !isImporting && !isProcessing && clipDuration >= 0.2 && !exceedsMaxDuration
     }
@@ -253,14 +255,14 @@ final class VideoEditorModel: ObservableObject {
                 duration = meta.duration
                 position = 0
                 draftStart = 0
-                draftEnd = min(meta.duration, 5.0)
+                draftEnd = Self.unlimitedBetaMode ? meta.duration : min(meta.duration, 5.0)
                 tapPoint = nil
                 thumbnail = PlatformImage.fromCGImage(cg)
                 filmstrip = []
                 result = nil
                 savedToPhotos = false
                 stage = .idle
-                stageMessage = "请调整处理时间段，或用一句话指定目标区间"
+                stageMessage = "已载入完整视频，点击下方按钮即可开始 AI 处理"
                 recomputeQuote()
                 generateFilmstrip(for: copied, duration: meta.duration)
             } catch {
@@ -367,7 +369,7 @@ final class VideoEditorModel: ObservableObject {
     func setDraftStartToCurrent() {
         draftStart = min(position, max(0, duration - 0.5))
         if draftEnd <= draftStart + 0.2 {
-            draftEnd = min(duration, draftStart + 5.0)
+            draftEnd = Self.unlimitedBetaMode ? duration : min(duration, draftStart + 5.0)
         }
         recomputeQuote()
     }
@@ -377,12 +379,33 @@ final class VideoEditorModel: ObservableObject {
         recomputeQuote()
     }
 
+    func selectFullVideoRange() {
+        guard duration > 0 else { return }
+        draftStart = 0
+        draftEnd = duration
+        recomputeQuote()
+    }
+
     func recomputeQuote() {
         guard let meta = metadata, clipDuration > 0 else {
             quote = nil
             return
         }
         let tool = activeTool
+        if Self.unlimitedBetaMode {
+            let billable = max(1, Int(ceil(clipDuration)))
+            quote = JobQuote(
+                billableSeconds: billable,
+                baseCredits: 0,
+                resolutionMultiplier: 1.0,
+                fpsMultiplier: 1.0,
+                totalCredits: 0,
+                estimatedUsdCost: 0,
+                sufficientCredits: true,
+                maxClipSeconds: 0
+            )
+            return
+        }
         let clippedDuration = min(15.0, clipDuration)
         let billable = max(1, Int(ceil(clippedDuration)))
         let base = max(2, billable * tool.creditsPerSecond)
@@ -424,8 +447,8 @@ final class VideoEditorModel: ObservableObject {
     }
 
     private static func localFallbackIntent(prompt: String, duration: Double, position: Double, tapPoint: CGPoint?) -> ParsedIntent {
-        let start = max(0, min(position, max(0, duration - 1)))
-        let end = min(duration, start + 5.0)
+        let start = Self.unlimitedBetaMode ? 0 : max(0, min(position, max(0, duration - 1)))
+        let end = Self.unlimitedBetaMode ? duration : min(duration, start + 5.0)
         var target = prompt
         if let tapPoint {
             target += String(format: " (%.2f, %.2f)", tapPoint.x, tapPoint.y)
@@ -435,7 +458,7 @@ final class VideoEditorModel: ObservableObject {
             end: (end * 10).rounded() / 10,
             target: target,
             confidence: 0.75,
-            exceedsLimit: (end - start) > 15.0,
+            exceedsLimit: Self.unlimitedBetaMode ? false : ((end - start) > 15.0),
             explanation: String(format: "已解析 %.1fs ~ %.1fs，目标：%@", start, end, target)
         )
     }
@@ -457,7 +480,7 @@ final class VideoEditorModel: ObservableObject {
 
     func executeRemoval() {
         guard canExecute, let source, let meta = metadata else { return }
-        if !demoMode, let quote, !quote.sufficientCredits {
+        if !Self.unlimitedBetaMode, !demoMode, let quote, !quote.sufficientCredits {
             showPaywall = true
             return
         }
@@ -473,14 +496,14 @@ final class VideoEditorModel: ObservableObject {
             progressFraction = 0.08
 
             let tool = activeTool
-            let s = draftStart
-            let e = draftEnd
+            let s = Self.unlimitedBetaMode ? 0 : draftStart
+            let e = Self.unlimitedBetaMode ? meta.duration : draftEnd
             let target = draftTarget.trimmingCharacters(in: .whitespaces).isEmpty ? tool.title : draftTarget
             let tier = resolutionTier
             let limitFPS = cap30FPS
             let tap = tapPoint
             let isDemo = demoMode
-            let isTrialUser = !(wallet?.isPro ?? false)
+            let isTrialUser = Self.unlimitedBetaMode ? false : !(wallet?.isPro ?? false)
             let toolOptions = buildToolOptions(for: tool)
             let effectiveMeta = VideoMetadata(
                 width: meta.width,

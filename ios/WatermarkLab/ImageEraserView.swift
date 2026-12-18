@@ -7,6 +7,8 @@ struct ImageEraserView: View {
     @ObservedObject var model: VideoEditorModel
 
     @State private var photoItem: PhotosPickerItem?
+    @State private var showImageAlbumPicker = false
+    @State private var isLoadingPickedImage = false
     @State private var importingFile = false
     @State private var originalImage: PlatformImage?
     @State private var originalData: Data?
@@ -43,17 +45,25 @@ struct ImageEraserView: View {
         .toolbar {
             ToolbarItemGroup(placement: .platformTrailing) {
                 if originalImage != nil && !isRunning {
-                    PhotosPicker(selection: $photoItem, matching: .images, photoLibrary: .shared()) {
+                    Button {
+                        showImageAlbumPicker = true
+                    } label: {
                         Image(systemName: "photo.badge.plus")
                     }
                     .accessibilityLabel("更换图片")
                 }
                 Button {
-                    model.showPaywall = true
+                    if !VideoEditorModel.unlimitedBetaMode {
+                        model.showPaywall = true
+                    }
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "bolt.fill")
-                        Text("\(model.wallet?.creditsBalance ?? 10)").monospacedDigit()
+                        if VideoEditorModel.unlimitedBetaMode {
+                            Text("内测不限")
+                        } else {
+                            Text("\(model.wallet?.creditsBalance ?? 10)").monospacedDigit()
+                        }
                     }
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 8)
@@ -77,9 +87,35 @@ struct ImageEraserView: View {
                 localError = err.localizedDescription
             }
         }
+        #if canImport(UIKit)
+        .sheet(isPresented: $showImageAlbumPicker) {
+            StrictPhotosPickerSheet(
+                filter: .imagesOnly,
+                onStartLoading: { isLoadingPickedImage = true },
+                onImagePicked: { raw in
+                    isLoadingPickedImage = false
+                    loadImageBytes(raw)
+                },
+                onError: { msg in
+                    isLoadingPickedImage = false
+                    localError = msg
+                },
+                onDismiss: { showImageAlbumPicker = false }
+            )
+            .ignoresSafeArea()
+        }
+        #else
+        .photosPicker(
+            isPresented: $showImageAlbumPicker,
+            selection: $photoItem,
+            matching: .all(of: [.images, .not(.videos)]),
+            photoLibrary: .shared()
+        )
         .onChange(of: photoItem) { _, item in
             guard let item else { return }
+            isLoadingPickedImage = true
             Task {
+                defer { isLoadingPickedImage = false }
                 do {
                     guard let raw = try await item.loadTransferable(type: Data.self) else {
                         throw RepairError.message("无法从相册读取图片。")
@@ -91,6 +127,7 @@ struct ImageEraserView: View {
                 photoItem = nil
             }
         }
+        #endif
         .alert("提示", isPresented: Binding(get: { localError != nil }, set: { if !$0 { localError = nil } })) {
             Button("知道了") { localError = nil }
         } message: {
@@ -110,7 +147,9 @@ struct ImageEraserView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("AI 图片无痕消除")
                             .font(.headline)
-                        Text("支持框选任意区域去除图形 Logo、水印、路人或杂物（2 点/张，秒出图）")
+                        Text(VideoEditorModel.unlimitedBetaMode
+                             ? "支持框选任意区域去除图形 Logo、水印、路人或杂物（测试版不限点数，秒出图）"
+                             : "支持框选任意区域去除图形 Logo、水印、路人或杂物（2 点/张，秒出图）")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -121,7 +160,9 @@ struct ImageEraserView: View {
             .background(.background, in: RoundedRectangle(cornerRadius: 16))
 
             VStack(spacing: 12) {
-                PhotosPicker(selection: $photoItem, matching: .images, photoLibrary: .shared()) {
+                Button {
+                    showImageAlbumPicker = true
+                } label: {
                     Label("从相册选择图片", systemImage: "photo.on.rectangle")
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
@@ -137,7 +178,15 @@ struct ImageEraserView: View {
                         .padding(.vertical, 6)
                 }
                 .buttonStyle(.bordered)
+
+                if isLoadingPickedImage {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                        Text("正在读取相册图片…").font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
             }
+            .disabled(isLoadingPickedImage)
         }
     }
 
@@ -289,7 +338,9 @@ struct ImageEraserView: View {
                 } label: {
                     HStack {
                         Image(systemName: "wand.and.stars")
-                        Text(resultImage == nil ? "开始 AI 图片无痕消除（2 点）" : "重新按当前模式消除（2 点）")
+                        Text(VideoEditorModel.unlimitedBetaMode
+                             ? (resultImage == nil ? "开始 AI 图片无痕消除" : "重新按当前模式消除")
+                             : (resultImage == nil ? "开始 AI 图片无痕消除（2 点）" : "重新按当前模式消除（2 点）"))
                     }
                     .font(.headline)
                     .frame(maxWidth: .infinity)
@@ -339,7 +390,7 @@ struct ImageEraserView: View {
 
     private func runImageErase() async {
         guard let imgData = originalData else { return }
-        if !model.demoMode, (model.wallet?.creditsBalance ?? 0) < 2 {
+        if !VideoEditorModel.unlimitedBetaMode, !model.demoMode, (model.wallet?.creditsBalance ?? 0) < 2 {
             model.showPaywall = true
             return
         }
@@ -377,7 +428,7 @@ struct ImageEraserView: View {
             resultImage = cleanedImg
             savedToPhotos = false
             isHoldingOriginal = false
-            statusText = "图片无痕消除完成！消耗 2 点"
+            statusText = VideoEditorModel.unlimitedBetaMode ? "图片无痕消除完成！" : "图片无痕消除完成！消耗 2 点"
             await model.refreshAuthIfOnline()
         } catch {
             localError = error.localizedDescription

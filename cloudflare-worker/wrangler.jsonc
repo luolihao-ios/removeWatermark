@@ -21,7 +21,8 @@
     "APPLE_BUNDLE_ID": "com.luolihao.watermarklab",
     "APPLE_WEB_SERVICE_ID": "com.luolihao.watermarklab.web",
     "APPLE_SHARED_ENV": "Sandbox",
-    "DAILY_GLOBAL_JOB_LIMIT": "60"
+    "DAILY_GLOBAL_JOB_LIMIT": "60",
+    "UNLIMITED_BETA_MODE": "true"
   },
   "d1_databases": [
     {

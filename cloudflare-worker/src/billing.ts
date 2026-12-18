@@ -76,11 +76,13 @@ export function calculateQuote(params: {
   fps: number;
   resolution_tier: string;
   current_balance: number;
+  unlimited_beta?: boolean;
 }): JobQuote {
   const tool = resolveTool(params.tool_id);
+  const unlimited = Boolean(params.unlimited_beta);
 
   if (tool.media_type === 'image') {
-    const fixed = Math.max(1, tool.fixed_credits || 2);
+    const fixed = unlimited ? 0 : Math.max(1, tool.fixed_credits || 2);
     return {
       billable_seconds: 1,
       base_credits: fixed,
@@ -88,8 +90,8 @@ export function calculateQuote(params: {
       fps_multiplier: 1.0,
       total_credits: fixed,
       estimated_usd_cost: 0.005,
-      sufficient_credits: params.current_balance >= fixed,
-      max_clip_seconds: MAX_CLIP_SECONDS,
+      sufficient_credits: unlimited ? true : params.current_balance >= fixed,
+      max_clip_seconds: unlimited ? 0 : MAX_CLIP_SECONDS,
     };
   }
 
@@ -97,18 +99,18 @@ export function calculateQuote(params: {
   if (!Number.isFinite(duration) || duration <= 0) {
     throw new Error('结束时间必须大于开始时间');
   }
-  if (duration > MAX_CLIP_SECONDS + 1e-6) {
+  if (!unlimited && duration > MAX_CLIP_SECONDS + 1e-6) {
     throw new Error(`单次处理片段最长不超过 ${Math.trunc(MAX_CLIP_SECONDS)} 秒，请分段处理`);
   }
 
   const billableSeconds = Math.max(1, Math.ceil(duration - 1e-6));
   const ratePerSec = tool.credits_per_second || CREDITS_PER_SECOND;
-  const baseCredits = Math.max(2, billableSeconds * ratePerSec);
+  const baseCredits = unlimited ? 0 : Math.max(2, billableSeconds * ratePerSec);
   const longSide = Math.max(params.width || 1080, params.height || 1920);
   const tier = (params.resolution_tier || '1080p').toLowerCase();
   const resMult = tier === '4k' || tier === '2k' || (longSide > 1920 && tier !== '1080p') ? 2.0 : 1.0;
   const fpsMult = (params.fps || 30) > 35.0 ? 1.5 : 1.0;
-  const totalCredits = Math.ceil(baseCredits * resMult * fpsMult);
+  const totalCredits = unlimited ? 0 : Math.ceil(baseCredits * resMult * fpsMult);
   const estimatedUsdCost = Math.round(billableSeconds * 0.003 * resMult * 10000) / 10000;
 
   return {
@@ -118,7 +120,7 @@ export function calculateQuote(params: {
     fps_multiplier: fpsMult,
     total_credits: totalCredits,
     estimated_usd_cost: estimatedUsdCost,
-    sufficient_credits: params.current_balance >= totalCredits,
-    max_clip_seconds: MAX_CLIP_SECONDS,
+    sufficient_credits: unlimited ? true : params.current_balance >= totalCredits,
+    max_clip_seconds: unlimited ? 0 : MAX_CLIP_SECONDS,
   };
 }

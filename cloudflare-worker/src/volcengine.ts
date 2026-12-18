@@ -95,6 +95,7 @@ export function fallbackParseIntent(
   currentPosition = 0,
   tapX?: number | null,
   tapY?: number | null,
+  unlimitedBeta = false,
 ): ParsedIntent {
   const duration = Math.max(0.2, Number(videoDuration) || 5.0);
   const pos = Math.max(0, Math.min(currentPosition || 0, Math.max(0, duration - 0.5)));
@@ -140,17 +141,22 @@ export function fallbackParseIntent(
   }
 
   if (start === null || end === null) {
-    start = Math.round(pos * 100) / 100;
-    end = Math.round(Math.min(duration, start + 5.0) * 100) / 100;
-    if (end - start < 0.5) {
-      start = Math.max(0, Math.round((duration - Math.min(duration, 5.0)) * 100) / 100);
+    if (unlimitedBeta) {
+      start = 0;
       end = Math.round(duration * 100) / 100;
+    } else {
+      start = Math.round(pos * 100) / 100;
+      end = Math.round(Math.min(duration, start + 5.0) * 100) / 100;
+      if (end - start < 0.5) {
+        start = Math.max(0, Math.round((duration - Math.min(duration, 5.0)) * 100) / 100);
+        end = Math.round(duration * 100) / 100;
+      }
     }
   }
 
   start = Math.round(Math.max(0, Math.min(start, duration)) * 100) / 100;
   end = Math.round(Math.max(Math.min(duration, start + 0.5), Math.min(end, duration)) * 100) / 100;
-  const exceeds = end - start > MAX_CLIP_SECONDS;
+  const exceeds = unlimitedBeta ? false : end - start > MAX_CLIP_SECONDS;
 
   let target = prompt.trim() || '文字水印或字幕';
   if (typeof tapX === 'number' && typeof tapY === 'number') {
@@ -179,9 +185,10 @@ export async function parseIntentWithDoubao(
   tapX?: number | null,
   tapY?: number | null,
   fetchFn: typeof fetch = fetch,
+  unlimitedBeta = false,
 ): Promise<ParsedIntent> {
   if (!ark.apiKey) {
-    return fallbackParseIntent(prompt, videoDuration, currentPosition, tapX, tapY);
+    return fallbackParseIntent(prompt, videoDuration, currentPosition, tapX, tapY, unlimitedBeta);
   }
 
   const tools = [
@@ -212,7 +219,9 @@ export async function parseIntentWithDoubao(
     (typeof tapX === 'number' && typeof tapY === 'number'
       ? ` 用户在画面上点击了归一化坐标 (${tapX.toFixed(2)}, ${tapY.toFixed(2)})。`
       : '') +
-    ` 如果用户未说具体秒数且视频超过5秒，默认从当前位置截取最多5秒；若视频不超过15秒且用户说“全程/全部”，则取0到总时长。用户指令：${prompt}`;
+    (unlimitedBeta
+      ? ` 当前为不限时测试版：如果用户未说具体秒数或说“全程/全部”，请直接取 0 到视频总时长 ${videoDuration.toFixed(2)} 秒。用户指令：${prompt}`
+      : ` 如果用户未说具体秒数且视频超过5秒，默认从当前位置截取最多5秒；若视频不超过15秒且用户说“全程/全部”，则取0到总时长。用户指令：${prompt}`);
 
   try {
     const resp = await fetchFn(`${ark.baseUrl.replace(/\/$/, '')}/chat/completions`, {
@@ -237,20 +246,20 @@ export async function parseIntentWithDoubao(
     });
 
     if (!resp.ok) {
-      return fallbackParseIntent(prompt, videoDuration, currentPosition, tapX, tapY);
+      return fallbackParseIntent(prompt, videoDuration, currentPosition, tapX, tapY, unlimitedBeta);
     }
     const data = (await resp.json()) as {
       choices?: Array<{ message?: { tool_calls?: Array<{ function?: { arguments?: string } }> } }>;
     };
     const argStr = data.choices?.[0]?.message?.tool_calls?.[0]?.function?.arguments;
     if (!argStr) {
-      return fallbackParseIntent(prompt, videoDuration, currentPosition, tapX, tapY);
+      return fallbackParseIntent(prompt, videoDuration, currentPosition, tapX, tapY, unlimitedBeta);
     }
     const args = JSON.parse(argStr) as { start: number; end: number; target: string; explanation?: string };
     const start = Math.round(Math.max(0, Math.min(Number(args.start) || 0, videoDuration)) * 100) / 100;
     const end =
       Math.round(Math.max(Math.min(videoDuration, start + 0.5), Math.min(Number(args.end) || videoDuration, videoDuration)) * 100) / 100;
-    const exceeds = end - start > MAX_CLIP_SECONDS;
+    const exceeds = unlimitedBeta ? false : end - start > MAX_CLIP_SECONDS;
     const target = String(args.target || prompt).trim() || '文字水印或字幕';
     const explanation =
       String(args.explanation || `豆包 AI 已解析 ${start.toFixed(1)}s ~ ${end.toFixed(1)}s，目标：${target}`) +
@@ -265,7 +274,7 @@ export async function parseIntentWithDoubao(
       explanation,
     };
   } catch {
-    return fallbackParseIntent(prompt, videoDuration, currentPosition, tapX, tapY);
+    return fallbackParseIntent(prompt, videoDuration, currentPosition, tapX, tapY, unlimitedBeta);
   }
 }
 

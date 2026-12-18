@@ -315,3 +315,62 @@ test('5 launch tools catalog, sync erase_image, 2-stage auto_subtitle, JWS rejec
   const del = await handleRequest(new Request('https://api.example/v1/me', { method: 'DELETE', headers: authHeader }), env);
   assert.equal(del.status, 200);
 });
+
+test('UNLIMITED_BETA_MODE removes credit and 15s video duration caps', async () => {
+  const db = new MockD1();
+  const env = {
+    DB: db,
+    VOLCENGINE_API_KEY: 'fake-volc-key',
+    JWT_SECRET: 'unit-test-secret-0123456789',
+    UNLIMITED_BETA_MODE: 'true',
+  };
+
+  const authData = await (
+    await handleRequest(
+      new Request('https://api.example/v1/auth/anonymous', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ device_id: 'beta-unlimited-iphone' }),
+      }),
+      env,
+    )
+  ).json();
+  assert.equal(authData.wallet.is_pro, true);
+  assert.ok(authData.wallet.credits_balance >= 9999);
+  const authHeader = { Authorization: `Bearer ${authData.access_token}`, 'Content-Type': 'application/json' };
+
+  const quote = await (
+    await handleRequest(
+      new Request('https://api.example/v1/jobs/quote', {
+        method: 'POST',
+        headers: authHeader,
+        body: JSON.stringify({ tool_id: 'erase_watermark', start: 0, end: 185, width: 1080, height: 1920, fps: 60 }),
+      }),
+      env,
+    )
+  ).json();
+  assert.equal(quote.total_credits, 0);
+  assert.equal(quote.sufficient_credits, true);
+  assert.equal(quote.max_clip_seconds, 0);
+
+  const mockFetch = async (url) => {
+    if (String(url).endsWith('/api/v1/tools/erase-video-subtitle-pro')) {
+      return new Response(JSON.stringify({ success: true, task_id: 'long-vid-task' }), { status: 200 });
+    }
+    throw new Error('Unexpected fetch: ' + url);
+  };
+
+  const longJob = await (
+    await handleRequest(
+      new Request('https://api.example/v1/jobs', {
+        method: 'POST',
+        headers: authHeader,
+        body: JSON.stringify({ tool_id: 'erase_watermark', object_key: 'mediakit://long-1', start: 0, end: 185 }),
+      }),
+      env,
+      mockFetch,
+    )
+  ).json();
+  assert.equal(longJob.status, 'inpainting');
+  assert.equal(longJob.credits_charged, 0);
+});

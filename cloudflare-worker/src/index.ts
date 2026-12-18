@@ -27,6 +27,7 @@ export interface Env {
   APPLE_WEB_SERVICE_ID?: string;
   APPLE_SHARED_ENV?: string;
   DAILY_GLOBAL_JOB_LIMIT?: string;
+  UNLIMITED_BETA_MODE?: string;
   ALLOW_UNVERIFIED_JWS_FOR_TESTS?: string;
 }
 
@@ -100,12 +101,16 @@ function todayUtc(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-function toWalletDto(row: UserRow) {
+function isUnlimitedBeta(env: Env): boolean {
+  return String(env.UNLIMITED_BETA_MODE || '').toLowerCase() === 'true';
+}
+
+function toWalletDto(row: UserRow, unlimitedBeta = false) {
   return {
     user_id: row.user_id,
-    credits_balance: row.credits_balance,
-    is_pro: Boolean(row.is_pro),
-    subscription_tier: row.subscription_tier ?? null,
+    credits_balance: unlimitedBeta ? Math.max(row.credits_balance, 9999) : row.credits_balance,
+    is_pro: unlimitedBeta ? true : Boolean(row.is_pro),
+    subscription_tier: unlimitedBeta ? 'beta_unlimited' : (row.subscription_tier ?? null),
     subscription_expires_at: row.subscription_expires_at ?? null,
     trial_granted: Boolean(row.trial_granted),
     apple_linked: Boolean(row.apple_sub),
@@ -391,16 +396,17 @@ async function revokeIapTransaction(db: D1Database, transactionId: string): Prom
 
 async function refundJobAtomic(db: D1Database, job: JobRow, errMsg: string): Promise<void> {
   const now = nowIso();
+  const stageMsg = job.credits_charged > 0 ? '云端处理失败，已全额退还点数' : '云端处理失败';
   const upd = await db
     .prepare(
       `UPDATE jobs
-       SET status = 'failed', stage_message = '云端处理失败，已全额退还点数', progress = 1.0,
+       SET status = 'failed', stage_message = ?, progress = 1.0,
            error_message = ?, credits_refunded = credits_charged, updated_at = ?
        WHERE id = ? AND credits_settled = 0 AND credits_refunded = 0`,
     )
-    .bind(errMsg, now, job.id)
+    .bind(stageMsg, errMsg, now, job.id)
     .run();
-  if (upd.meta.changes > 0) {
+  if (upd.meta.changes > 0 && job.credits_charged > 0) {
     await db.batch([
       db.prepare('UPDATE users SET credits_balance = credits_balance + ? WHERE user_id = ?').bind(
         job.credits_charged,
@@ -522,6 +528,7 @@ export async function handleRequest(
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, '') || '/';
   const allowUnverifiedJws = env.ALLOW_UNVERIFIED_JWS_FOR_TESTS === 'true';
+  const unlimitedBeta = isUnlimitedBeta(env);
 
   try {
     // Public compliance pages & Admin HTML shell
@@ -538,8 +545,9 @@ export async function handleRequest(
       const dailyLimit = await getDailyJobLimit(env.DB, env);
       return jsonResponse({
         status: 'ok',
-        version: '0.3.0',
+        version: '0.3.1',
         mock_mode: false,
+        unlimited_beta_mode: unlimitedBeta,
         vision_provider: 'VolcengineMediaKitV5',
         llm_provider: env.ARK_LLM_MODEL || 'doubao-seed-2-1-turbo-260628',
         tools_count: TOOL_CATALOG.length,
@@ -624,7 +632,7 @@ export async function handleRequest(
       const token = await signJwt(user.user_id, env.JWT_SECRET);
       return jsonResponse({
         access_token: token,
-        wallet: toWalletDto(user),
+        wallet: toWalletDto(user, unlimitedBeta),
         products: Object.values(PRODUCT_CATALOG),
       });
     }
@@ -655,7 +663,7 @@ export async function handleRequest(
       const token = await signJwt(user.user_id, env.JWT_SECRET);
       return jsonResponse({
         access_token: token,
-        wallet: toWalletDto(user),
+        wallet: toWalletDto(user, unlimitedBeta),
         products: Object.values(PRODUCT_CATALOG),
       });
     }
@@ -716,7 +724,7 @@ export async function handleRequest(
     if (request.method === 'GET' && path === '/v1/me') {
       const wallet = await getWallet(env.DB, userId);
       if (!wallet) return errorResponse('用户不存在', 404);
-      return jsonResponse(toWalletDto(wallet));
+      return jsonResponse(toWalletDto(wallet, unlimitedBeta));
     }
 
     // App Store 5.1.1(v) compliant account deletion
@@ -748,6 +756,7 @@ export async function handleRequest(
         body.tap_x ?? null,
         body.tap_y ?? null,
         fetchFn,
+        unlimitedBeta,
       );
       return jsonResponse(parsed);
     }
@@ -773,6 +782,7 @@ export async function handleRequest(
         fps: Number(body.fps || 30),
         resolution_tier: String(body.resolution_tier || '1080p'),
         current_balance: wallet.credits_balance,
+        unlimited_beta: unlimitedBeta,
       });
       return jsonResponse(quote);
     }
@@ -827,34 +837,39 @@ export async function handleRequest(
         fps: Number(body.fps || 30),
         resolution_tier: String(body.resolution_tier || '1080p'),
         current_balance: wallet.credits_balance,
+        unlimited_beta: unlimitedBeta,
       });
 
-      const dailyLimit = await getDailyJobLimit(env.DB, env);
       const day = todayUtc();
-      const usageRow = await env.DB.prepare('SELECT jobs_count FROM daily_usage WHERE day = ?')
-        .bind(day)
-        .first<{ jobs_count: number }>();
-      if ((usageRow?.jobs_count ?? 0) >= dailyLimit) {
-        return errorResponse('今日云端算力体验额度已达安全上限，请明日再试', 429);
+      if (!unlimitedBeta) {
+        const dailyLimit = await getDailyJobLimit(env.DB, env);
+        const usageRow = await env.DB.prepare('SELECT jobs_count FROM daily_usage WHERE day = ?')
+          .bind(day)
+          .first<{ jobs_count: number }>();
+        if ((usageRow?.jobs_count ?? 0) >= dailyLimit) {
+          return errorResponse('今日云端算力体验额度已达安全上限，请明日再试', 429);
+        }
       }
 
       const jobId = `job_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
       const now = nowIso();
 
-      const freezeRes = await env.DB.prepare(
-        'UPDATE users SET credits_balance = credits_balance - ? WHERE user_id = ? AND credits_balance >= ?',
-      )
-        .bind(quote.total_credits, userId, quote.total_credits)
-        .run();
-      if (!freezeRes.meta.changes) {
-        return errorResponse(`点数不足（需要 ${quote.total_credits} 点，当前仅剩 ${wallet.credits_balance} 点）`, 402);
-      }
+      if (!unlimitedBeta && quote.total_credits > 0) {
+        const freezeRes = await env.DB.prepare(
+          'UPDATE users SET credits_balance = credits_balance - ? WHERE user_id = ? AND credits_balance >= ?',
+        )
+          .bind(quote.total_credits, userId, quote.total_credits)
+          .run();
+        if (!freezeRes.meta.changes) {
+          return errorResponse(`点数不足（需要 ${quote.total_credits} 点，当前仅剩 ${wallet.credits_balance} 点）`, 402);
+        }
 
-      await env.DB.prepare(
-        'INSERT INTO credit_ledger (user_id, delta, reason, ref_id, created_at) VALUES (?, ?, ?, ?, ?)',
-      )
-        .bind(userId, -quote.total_credits, `job_freeze:${tool.id}`, jobId, now)
-        .run();
+        await env.DB.prepare(
+          'INSERT INTO credit_ledger (user_id, delta, reason, ref_id, created_at) VALUES (?, ?, ?, ?, ?)',
+        )
+          .bind(userId, -quote.total_credits, `job_freeze:${tool.id}`, jobId, now)
+          .run();
+      }
 
       const target = String(body.target || tool.title).trim();
 
@@ -875,16 +890,18 @@ export async function handleRequest(
         );
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
-        await env.DB.batch([
-          env.DB.prepare('UPDATE users SET credits_balance = credits_balance + ? WHERE user_id = ?').bind(
-            quote.total_credits,
-            userId,
-          ),
-          env.DB.prepare(
-            'INSERT INTO credit_ledger (user_id, delta, reason, ref_id, created_at) VALUES (?, ?, ?, ?, ?)',
-          ).bind(userId, quote.total_credits, 'job_refund', jobId, nowIso()),
-        ]);
-        return errorResponse(`云端任务提交失败（已自动退还点数）：${msg}`, 502);
+        if (!unlimitedBeta && quote.total_credits > 0) {
+          await env.DB.batch([
+            env.DB.prepare('UPDATE users SET credits_balance = credits_balance + ? WHERE user_id = ?').bind(
+              quote.total_credits,
+              userId,
+            ),
+            env.DB.prepare(
+              'INSERT INTO credit_ledger (user_id, delta, reason, ref_id, created_at) VALUES (?, ?, ?, ?, ?)',
+            ).bind(userId, quote.total_credits, 'job_refund', jobId, nowIso()),
+          ]);
+        }
+        return errorResponse(`云端任务提交失败${!unlimitedBeta && quote.total_credits > 0 ? '（已自动退还点数）' : ''}：${msg}`, 502);
       }
 
       const initialStatus = submitted.isSyncCompleted ? 'completed' : 'inpainting';
@@ -967,7 +984,7 @@ export async function handleRequest(
         isSubscription: product.kind === 'subscription',
         expiresAt,
       });
-      return jsonResponse(toWalletDto(wallet));
+      return jsonResponse(toWalletDto(wallet, unlimitedBeta));
     }
 
     return errorResponse('未找到请求的接口路径', 404);

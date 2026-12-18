@@ -291,16 +291,6 @@ struct TimelineScrubberView: View {
                         .frame(width: width, height: 34)
                         .clipShape(RoundedRectangle(cornerRadius: 6))
 
-                        // 待消除目标时间区间高亮
-                        let sRatio = CGFloat(min(1, max(0, model.draftStart / safeDuration)))
-                        let eRatio = CGFloat(min(1, max(sRatio, model.draftEnd / safeDuration)))
-                        let highlightColor: Color = model.exceedsMaxDuration ? .red : .teal
-                        Rectangle()
-                            .fill(highlightColor.opacity(0.28))
-                            .overlay(Rectangle().stroke(highlightColor, lineWidth: 1.5))
-                            .frame(width: max(4, (eRatio - sRatio) * width), height: 34)
-                            .offset(x: sRatio * width)
-
                         let headX = CGFloat(min(1, max(0, model.position / safeDuration))) * width
                         RoundedRectangle(cornerRadius: 1.5)
                             .fill(.white)
@@ -339,9 +329,9 @@ struct TimelineScrubberView: View {
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text("切片范围：\(model.draftStart, specifier: "%.1f")s ~ \(model.draftEnd, specifier: "%.1f")s")
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(model.exceedsMaxDuration ? Color.red : Color.teal)
+                Text("完整视频处理 · 不限时长")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(.teal)
             }
         }
     }

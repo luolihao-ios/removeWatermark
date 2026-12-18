@@ -183,8 +183,18 @@ actor CloudAPIClient {
     }
 
     func uploadFile(fileURL: URL, to uploadURLString: String, contentType: String = "video/mp4") async throws {
-        let data = try Data(contentsOf: fileURL)
-        try await uploadData(data, to: uploadURLString, contentType: contentType)
+        guard let url = URL(string: uploadURLString) else {
+            throw RepairError.message("上传地址无效。")
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "PUT"
+        request.timeoutInterval = 600
+        request.setValue(contentType, forHTTPHeaderField: "Content-Type")
+        let (respData, resp) = try await session.upload(for: request, fromFile: fileURL)
+        guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            let msg = String(data: respData, encoding: .utf8) ?? ""
+            throw RepairError.message("素材上传失败：\(msg)")
+        }
     }
 
     func uploadData(_ data: Data, to uploadURLString: String, contentType: String) async throws {
@@ -193,6 +203,7 @@ actor CloudAPIClient {
         }
         var request = URLRequest(url: url)
         request.httpMethod = "PUT"
+        request.timeoutInterval = 300
         request.setValue(contentType, forHTTPHeaderField: "Content-Type")
         let (respData, resp) = try await session.upload(for: request, from: data)
         guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
@@ -293,7 +304,9 @@ actor CloudAPIClient {
         guard let url = URL(string: resultURLString) else {
             throw RepairError.message("云端结果下载地址无效。")
         }
-        let (tempURL, resp) = try await session.download(from: url)
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 600
+        let (tempURL, resp) = try await session.download(for: request)
         guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
             throw RepairError.message("下载云端处理结果失败。")
         }
