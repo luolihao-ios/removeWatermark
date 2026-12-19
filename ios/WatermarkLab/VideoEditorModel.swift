@@ -146,7 +146,7 @@ final class VideoEditorModel: ObservableObject {
     }
     var exceedsMaxDuration: Bool { Self.unlimitedBetaMode ? false : (clipDuration > 15.001) }
     var canExecute: Bool {
-        source != nil && !isImporting && !isProcessing && effectiveProcessEnd >= 0.2 && !isExceedingLimit
+        source != nil && !isImporting && !isProcessing && effectiveProcessEnd >= 0.2
     }
 
     func selectTool(_ tool: AIToolID) {
@@ -273,11 +273,6 @@ final class VideoEditorModel: ObservableObject {
 
             do {
                 let meta = try await VideoClipService.loadMetadata(for: copied)
-                if meta.duration > Self.maxVideoDurationSeconds + 0.05 {
-                    try? FileManager.default.removeItem(at: copied)
-                    errorMessage = "当前视频时长约 \(Int(round(meta.duration))) 秒，超过限制。请上传 30 秒以内的视频。"
-                    return
-                }
                 let generator = AVAssetImageGenerator(asset: AVURLAsset(url: copied))
                 generator.appliesPreferredTrackTransform = true
                 generator.maximumSize = CGSize(width: 1200, height: 1200)
@@ -294,14 +289,18 @@ final class VideoEditorModel: ObservableObject {
                 duration = meta.duration
                 position = 0
                 draftStart = 0
-                draftEnd = meta.duration
+                draftEnd = min(meta.duration, Self.maxVideoDurationSeconds)
                 tapPoint = nil
                 thumbnail = PlatformImage.fromCGImage(cg)
                 filmstrip = []
                 result = nil
                 savedToPhotos = false
                 stage = .idle
-                stageMessage = "已载入视频（\(String(format: "%.1f", meta.duration)) 秒），点击下方按钮开始处理"
+                if meta.duration > Self.maxVideoDurationSeconds + 0.05 {
+                    stageMessage = "视频超过 30 秒，将自动截取前 30 秒处理并生成 30 秒成片"
+                } else {
+                    stageMessage = "已载入视频（\(String(format: "%.1f", meta.duration)) 秒），点击下方按钮开始处理"
+                }
                 recomputeQuote()
                 generateFilmstrip(for: copied, duration: meta.duration)
             } catch {
@@ -665,6 +664,7 @@ final class VideoEditorModel: ObservableObject {
                         start: s,
                         end: e,
                         addTrialWatermark: !isDemo && isTrialUser,
+                        trimOutputToClip: true,
                         resolutionLabel: tier.shortTitle,
                         isDemoOutput: isDemo,
                         startedAt: started
@@ -677,7 +677,10 @@ final class VideoEditorModel: ObservableObject {
                         self?.result = finalResult
                         self?.stage = .idle
                         self?.progressFraction = 1.0
-                        self?.stageMessage = isDemo ? "本地演示切片拼接完成" : "\(tool.title)完成！已无损拼回原视频"
+                        let trimmed = meta.duration > Self.maxVideoDurationSeconds + 0.05
+                        self?.stageMessage = isDemo
+                            ? "本地演示完成"
+                            : (trimmed ? "\(tool.title)完成！已生成前 30 秒成片" : "\(tool.title)完成！可直接播放预览")
                         self?.recomputeQuote()
                     }
                 } catch {
@@ -778,6 +781,7 @@ final class VideoEditorModel: ObservableObject {
                     start: snap.start,
                     end: snap.end,
                     addTrialWatermark: snap.addTrialWatermark,
+                    trimOutputToClip: true,
                     resolutionLabel: tier.shortTitle,
                     isDemoOutput: false,
                     startedAt: snap.createdAt

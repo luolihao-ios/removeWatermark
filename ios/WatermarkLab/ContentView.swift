@@ -478,10 +478,10 @@ struct VideoToolWorkspaceView: View {
                 .disabled(model.isImporting || isLoadingPickedVideo)
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Label("端云协同 · 支持 30 秒以内视频", systemImage: "bolt.shield")
+                    Label("端云协同 · 不限上传视频长度", systemImage: "bolt.shield")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(tool.accentColor)
-                    Text("• 请选择 30 秒以内的视频，处理更快、效果更稳；\n• 相册仅显示视频，导入后随时可删除重传；\n• 处理完成后直接在页面内播放预览，满意再保存到相册。")
+                    Text("• 任意时长视频均可直接导入：30 秒以内整段处理；超过 30 秒自动剪断截取前 30 秒处理并生成 30 秒成片；\n• 相册仅显示视频，导入后随时可删除重传；\n• 处理完成后直接在页面内播放预览，满意再保存到相册。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -564,6 +564,19 @@ struct VideoToolWorkspaceView: View {
             .clipShape(RoundedRectangle(cornerRadius: 14))
 
             TimelineScrubberView(model: model)
+
+            if model.isExceedingLimit {
+                HStack(alignment: .top, spacing: 6) {
+                    Image(systemName: "scissors")
+                        .foregroundStyle(.orange)
+                    Text("当前视频超过 30 秒，已自动为您截取前 30 秒处理，最终生成 30 秒成片。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                }
+                .padding(8)
+                .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+            }
 
             if tool == .eraseWatermark {
                 HStack {
@@ -775,7 +788,9 @@ struct VideoToolWorkspaceView: View {
                 } label: {
                     HStack {
                         Image(systemName: tool.iconName)
-                        Text(model.result == nil ? tool.actionButtonTitle : "重新处理")
+                        Text(model.result == nil
+                             ? (model.isExceedingLimit ? "\(tool.actionButtonTitle)（前 30 秒）" : tool.actionButtonTitle)
+                             : "重新处理")
                     }
                     .font(.headline)
                     .frame(maxWidth: .infinity)

@@ -163,4 +163,29 @@ final class VideoClipServiceTests: XCTestCase {
         let audioTracks = try await outAsset.loadTracks(withMediaType: .audio)
         XCTAssertEqual(audioTracks.count, 1, "极速直通封装必须保留原视频完整音轨")
     }
+
+    func testTrimOutputToClipProducesTrimmedDurationWithAudio() async throws {
+        let source = try await createFixture(durationSeconds: 2.0, rotated: false, withAudio: true)
+        let sliced = try await VideoClipService.sliceClip(source: source, start: 0.0, end: 1.0)
+        temporary.append(sliced)
+
+        let result = try await VideoClipService.stitchClip(
+            original: source,
+            repairedClip: sliced,
+            start: 0.0,
+            end: 1.0,
+            addTrialWatermark: false,
+            trimOutputToClip: true,
+            resolutionLabel: "1080p",
+            isDemoOutput: false
+        )
+        temporary.append(result.url)
+
+        XCTAssertEqual(result.totalDuration, 1.0, accuracy: 0.2, "超过时长上限时，输出成片必须剪断为目标裁剪时长")
+        let outAsset = AVURLAsset(url: result.url)
+        let audioTracks = try await outAsset.loadTracks(withMediaType: .audio)
+        let aTrack = try XCTUnwrap(audioTracks.first)
+        let aDur = try await aTrack.load(.timeRange).duration.seconds
+        XCTAssertEqual(aDur, 1.0, accuracy: 0.2)
+    }
 }

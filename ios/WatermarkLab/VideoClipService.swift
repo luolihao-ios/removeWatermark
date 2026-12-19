@@ -172,13 +172,14 @@ enum VideoClipService {
         return outURL
     }
 
-    /// 将云端修复后的局部片段无损时长拼回原视频，并保留完整原视频音轨。
+    /// 将云端修复后的局部片段拼回原视频并保留原音轨；当 trimOutputToClip 为 true 时，仅输出处理后的裁剪区间（如前 30 秒成片）。
     static func stitchClip(
         original: URL,
         repairedClip: URL,
         start: Double,
         end: Double,
         addTrialWatermark: Bool = false,
+        trimOutputToClip: Bool = false,
         resolutionLabel: String = "1080p",
         isDemoOutput: Bool = false,
         startedAt: Date = Date()
@@ -259,7 +260,7 @@ enum VideoClipService {
         midInstr.layerInstructions = [midLi]
         instructions.append(midInstr)
 
-        if totalDuration - actualEnd > 0.02 {
+        if !trimOutputToClip && totalDuration - actualEnd > 0.02 {
             let tailDur = CMTimeSubtract(tTotal, tActualEnd)
             let tailSrcRange = CMTimeRange(start: CMTime(seconds: safeEnd, preferredTimescale: 60000), duration: tailDur)
             let safeTailDur = min(tailDur.seconds, max(0, totalDuration - safeEnd))
@@ -282,7 +283,7 @@ enum VideoClipService {
         if let origAudio = try await origAsset.loadTracks(withMediaType: .audio).first,
            let compAudio = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) {
             let compDur = composition.duration
-            let audioDur = min(compDur.seconds, totalDuration)
+            let audioDur = trimOutputToClip ? min(compDur.seconds, actualEnd) : min(compDur.seconds, totalDuration)
             if audioDur > 0.02 {
                 try compAudio.insertTimeRange(
                     CMTimeRange(start: .zero, duration: CMTime(seconds: audioDur, preferredTimescale: 60000)),
@@ -302,14 +303,14 @@ enum VideoClipService {
             .appendingPathComponent("消除-\(UUID().uuidString)")
             .appendingPathExtension("mp4")
 
-        // 极速无损直通封装：整段处理且无需加试用水印时，直接 Passthrough 合并云端画面 + 原片音轨（约 0.2 秒，免二次重编码！）
-        if safeStart <= 0.02 && (totalDuration - safeEnd) <= 0.05 && !addTrialWatermark {
+        // 极速无损直通封装：整段处理或自动裁剪为前 30 秒成片且无需加试用水印时，直接 Passthrough 合并云端画面 + 对应时长原片音轨（约 0.2 秒！）
+        if safeStart <= 0.02 && (trimOutputToClip || (totalDuration - safeEnd) <= 0.05) && !addTrialWatermark {
             if let fastResult = try? await fastPassthroughMux(
                 origAsset: origAsset,
                 repairedAsset: repairedAsset,
                 repairedVideo: repairedVideo,
                 outputURL: outputURL,
-                totalDuration: totalDuration,
+                totalDuration: trimOutputToClip ? safeEnd : totalDuration,
                 replaceDuration: replaceDuration,
                 renderSize: renderSize,
                 resolutionLabel: resolutionLabel,

@@ -329,9 +329,9 @@ struct TimelineScrubberView: View {
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text("30 秒以内 · 整段处理")
+                Text(model.isExceedingLimit ? "超 30 秒 · 自动剪断取前 30 秒成片" : "整段视频处理")
                     .font(.caption2.weight(.medium))
-                    .foregroundStyle(.teal)
+                    .foregroundStyle(model.isExceedingLimit ? Color.orange : Color.teal)
             }
         }
     }
