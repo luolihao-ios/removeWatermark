@@ -64,8 +64,9 @@ final class VideoEditorModel: ObservableObject {
     @Published var isProcessing = false
     @Published var pendingSnapshot: ActiveJobSnapshot?
     @Published var stage: CloudPipelineStage = .idle
-    @Published var stageMessage = "端云协同 · 本地按需切片，火山引擎 AI 云端渲染"
+    @Published var stageMessage = "端云协同 · 火山引擎 AI 云端渲染"
     @Published var progressFraction: Double = 0
+    @Published var processingElapsedSeconds: Int = 0
     @Published var result: VideoResult?
     @Published var logURL: URL?
     @Published var errorMessage: String?
@@ -82,6 +83,8 @@ final class VideoEditorModel: ObservableObject {
 
     private static let pendingJobDefaultsKey = "watermarklab.activeJobSnapshot.v1"
     private var worker: Task<Void, Never>?
+    private var progressTimerTask: Task<Void, Never>?
+    private var processingStartedAt: Date?
     private var thumbnailTask: Task<Void, Never>?
     private var filmstripTask: Task<Void, Never>?
     private var lastScrubDate: Date = .distantPast
@@ -92,7 +95,7 @@ final class VideoEditorModel: ObservableObject {
     #endif
 
     static let unlimitedBetaMode = true
-    static let maxVideoProcessSeconds: Double = 60.0
+    static let maxVideoDurationSeconds: Double = 30.0
 
     static let defaultCatalog: [IAPProductCatalogItem] = [
         IAPProductCatalogItem(productId: "com.luolihao.watermarklab.pro.weekly", title: "Pro 连续包周", kind: "subscription", priceUsd: 4.99, credits: 100, periodLabel: "每周发放 100 点（约 50 秒视频处理）"),
@@ -136,14 +139,14 @@ final class VideoEditorModel: ObservableObject {
     var clipDuration: Double { max(0, draftEnd - draftStart) }
     var effectiveProcessEnd: Double {
         guard duration > 0 else { return 0 }
-        return min(duration, Self.maxVideoProcessSeconds)
+        return min(duration, Self.maxVideoDurationSeconds)
     }
-    var isExceedingOneMinute: Bool {
-        duration > Self.maxVideoProcessSeconds + 0.05
+    var isExceedingLimit: Bool {
+        duration > Self.maxVideoDurationSeconds + 0.05
     }
     var exceedsMaxDuration: Bool { Self.unlimitedBetaMode ? false : (clipDuration > 15.001) }
     var canExecute: Bool {
-        source != nil && !isImporting && !isProcessing && effectiveProcessEnd >= 0.2 && !exceedsMaxDuration
+        source != nil && !isImporting && !isProcessing && effectiveProcessEnd >= 0.2 && !isExceedingLimit
     }
 
     func selectTool(_ tool: AIToolID) {
@@ -270,6 +273,11 @@ final class VideoEditorModel: ObservableObject {
 
             do {
                 let meta = try await VideoClipService.loadMetadata(for: copied)
+                if meta.duration > Self.maxVideoDurationSeconds + 0.05 {
+                    try? FileManager.default.removeItem(at: copied)
+                    errorMessage = "当前视频时长约 \(Int(round(meta.duration))) 秒，超过限制。请上传 30 秒以内的视频。"
+                    return
+                }
                 let generator = AVAssetImageGenerator(asset: AVURLAsset(url: copied))
                 generator.appliesPreferredTrackTransform = true
                 generator.maximumSize = CGSize(width: 1200, height: 1200)
@@ -286,19 +294,14 @@ final class VideoEditorModel: ObservableObject {
                 duration = meta.duration
                 position = 0
                 draftStart = 0
-                draftEnd = min(meta.duration, Self.maxVideoProcessSeconds)
+                draftEnd = meta.duration
                 tapPoint = nil
                 thumbnail = PlatformImage.fromCGImage(cg)
                 filmstrip = []
                 result = nil
                 savedToPhotos = false
                 stage = .idle
-                stageMessage = meta.duration > Self.maxVideoProcessSeconds + 0.05
-                    ? "当前视频超过 1 分钟，将自动处理前 60 秒并拼回原片"
-                    : "已载入完整视频，点击下方按钮即可开始 AI 处理"
-                if meta.duration > Self.maxVideoProcessSeconds + 0.05 {
-                    errorMessage = "当前视频时长约 \(Int(round(meta.duration))) 秒（超过 1 分钟）。本软件仅支持处理 1 分钟以内的视频，点击开始后将自动处理前 1 分钟并无缝拼回原片；你也可以点击「删除重传」更换 1 分钟以内的视频。"
-                }
+                stageMessage = "已载入视频（\(String(format: "%.1f", meta.duration)) 秒），点击下方按钮开始处理"
                 recomputeQuote()
                 generateFilmstrip(for: copied, duration: meta.duration)
             } catch {
@@ -533,7 +536,7 @@ final class VideoEditorModel: ObservableObject {
 
             let tool = activeTool
             let s: Double = 0
-            let e: Double = min(meta.duration, Self.maxVideoProcessSeconds)
+            let e: Double = min(meta.duration, Self.maxVideoDurationSeconds)
             let target = tool.title
             let tier = resolutionTier
             let limitFPS = cap30FPS
@@ -553,6 +556,7 @@ final class VideoEditorModel: ObservableObject {
             let started = Date()
 
             beginForegroundKeepAlive()
+            startProgressTicker(startedAt: started)
 
             worker = Task.detached(priority: .userInitiated) { [weak self] in
                 var sliceURL: URL?
@@ -588,7 +592,7 @@ final class VideoEditorModel: ObservableObject {
                         await MainActor.run { [weak self] in
                             self?.stage = .uploading
                             self?.stageMessage = CloudPipelineStage.uploading.title
-                            self?.progressFraction = 0.22
+                            self?.progressFraction = max(self?.progressFraction ?? 0, 0.22)
                         }
                         let presign = try await api.presignUpload(toolId: tool, filename: sliced.lastPathComponent)
                         try await api.uploadFile(fileURL: sliced, to: presign.uploadUrl)
@@ -622,7 +626,8 @@ final class VideoEditorModel: ObservableObject {
                             await MainActor.run { [weak self] in
                                 self?.stage = st == "inpainting" ? .inpainting : .segmenting
                                 self?.stageMessage = msg
-                                self?.progressFraction = max(0.28, min(0.86, 0.25 + prog * 0.6))
+                                let targetProg = max(0.32, min(0.88, 0.25 + prog * 0.6))
+                                self?.progressFraction = max(self?.progressFraction ?? 0, targetProg)
                             }
                         }
 
@@ -642,7 +647,7 @@ final class VideoEditorModel: ObservableObject {
                         await MainActor.run { [weak self] in
                             self?.stage = .downloading
                             self?.stageMessage = CloudPipelineStage.downloading.title
-                            self?.progressFraction = 0.88
+                            self?.progressFraction = max(self?.progressFraction ?? 0, 0.92)
                         }
                         let dl = try await api.downloadResult(from: resultURLString)
                         downloadedURL = dl
@@ -652,7 +657,7 @@ final class VideoEditorModel: ObservableObject {
                     await MainActor.run { [weak self] in
                         self?.stage = .stitching
                         self?.stageMessage = CloudPipelineStage.stitching.title
-                        self?.progressFraction = 0.94
+                        self?.progressFraction = max(self?.progressFraction ?? 0, 0.96)
                     }
                     let finalResult = try await VideoClipService.stitchClip(
                         original: source,
@@ -727,6 +732,7 @@ final class VideoEditorModel: ObservableObject {
         stageMessage = "已自动恢复上次未完成的云端任务，正在查询进度…"
         progressFraction = 0.50
         beginForegroundKeepAlive()
+        startProgressTicker(startedAt: snap.createdAt)
 
         worker = Task.detached(priority: .userInitiated) { [weak self] in
             var downloadedURL: URL?
@@ -740,7 +746,8 @@ final class VideoEditorModel: ObservableObject {
                     await MainActor.run { [weak self] in
                         self?.stage = st == "inpainting" ? .inpainting : .segmenting
                         self?.stageMessage = msg
-                        self?.progressFraction = max(0.35, min(0.86, 0.25 + prog * 0.6))
+                        let targetProg = max(0.35, min(0.88, 0.25 + prog * 0.6))
+                        self?.progressFraction = max(self?.progressFraction ?? 0, targetProg)
                     }
                 }
                 if completed.status == "failed" {
@@ -807,7 +814,7 @@ final class VideoEditorModel: ObservableObject {
         while job.status != "completed" && job.status != "failed" {
             try Task.checkCancellation()
             await onUpdate(job.status, job.stageMessage, job.progress)
-            try await Task.sleep(nanoseconds: 2_500_000_000)
+            try await Task.sleep(nanoseconds: 1_500_000_000)
             job = try await api.getJob(id: job.id)
         }
         return job
@@ -851,7 +858,45 @@ final class VideoEditorModel: ObservableObject {
         #endif
     }
 
+    private func startProgressTicker(startedAt: Date) {
+        progressTimerTask?.cancel()
+        processingStartedAt = startedAt
+        processingElapsedSeconds = max(0, Int(Date().timeIntervalSince(startedAt)))
+        progressTimerTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard let self, self.isProcessing, !Task.isCancelled else { break }
+                let elapsed = max(0, Int(Date().timeIntervalSince(self.processingStartedAt ?? startedAt)))
+                self.processingElapsedSeconds = elapsed
+
+                // 平滑推进进度条，杜绝停滞卡死感（永不倒退，最高渐近 95% 等待最终完成）
+                let ceiling: Double
+                let step: Double
+                switch self.stage {
+                case .slicing:
+                    ceiling = 0.20; step = 0.025
+                case .uploading:
+                    ceiling = 0.34; step = 0.02
+                case .segmenting, .inpainting:
+                    ceiling = 0.92; step = max(0.004, (ceiling - self.progressFraction) * 0.055)
+                case .downloading:
+                    ceiling = 0.96; step = 0.02
+                case .stitching:
+                    ceiling = 0.99; step = 0.02
+                case .idle:
+                    ceiling = 1.0; step = 0
+                }
+                if self.progressFraction < ceiling {
+                    self.progressFraction = min(ceiling, self.progressFraction + step)
+                }
+            }
+        }
+    }
+
     private func finishProcessingCleanup() {
+        progressTimerTask?.cancel()
+        progressTimerTask = nil
+        processingStartedAt = nil
         isProcessing = false
         worker = nil
         #if canImport(UIKit)

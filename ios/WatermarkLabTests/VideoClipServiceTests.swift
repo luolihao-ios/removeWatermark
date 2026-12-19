@@ -141,4 +141,26 @@ final class VideoClipServiceTests: XCTestCase {
         let aDur = try await aTrack.load(.timeRange).duration.seconds
         XCTAssertEqual(aDur, 2.0, accuracy: 0.2)
     }
+
+    func testFullVideoFastPassthroughStitchPreservesAudio() async throws {
+        let source = try await createFixture(durationSeconds: 2.0, rotated: false, withAudio: true)
+        let sliced = try await VideoClipService.sliceClip(source: source, start: 0.0, end: 2.0)
+        temporary.append(sliced)
+
+        let result = try await VideoClipService.stitchClip(
+            original: source,
+            repairedClip: sliced,
+            start: 0.0,
+            end: 2.0,
+            addTrialWatermark: false,
+            resolutionLabel: "1080p",
+            isDemoOutput: false
+        )
+        temporary.append(result.url)
+
+        XCTAssertEqual(result.totalDuration, 2.0, accuracy: 0.2)
+        let outAsset = AVURLAsset(url: result.url)
+        let audioTracks = try await outAsset.loadTracks(withMediaType: .audio)
+        XCTAssertEqual(audioTracks.count, 1, "极速直通封装必须保留原视频完整音轨")
+    }
 }

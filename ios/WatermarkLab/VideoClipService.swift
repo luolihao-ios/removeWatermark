@@ -153,7 +153,9 @@ enum VideoClipService {
             .appendingPathComponent("slice-\(UUID().uuidString)")
             .appendingPathExtension("mp4")
 
-        guard let exporter = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetHighestQuality) else {
+        let preferredPreset = maxLongSide <= 1920 ? AVAssetExportPreset1920x1080 : AVAssetExportPresetHighestQuality
+        guard let exporter = AVAssetExportSession(asset: composition, presetName: preferredPreset)
+                ?? AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetHighestQuality) else {
             throw RepairError.message("无法初始化视频切片导出器。")
         }
         exporter.outputURL = outURL
@@ -300,6 +302,24 @@ enum VideoClipService {
             .appendingPathComponent("消除-\(UUID().uuidString)")
             .appendingPathExtension("mp4")
 
+        // 极速无损直通封装：整段处理且无需加试用水印时，直接 Passthrough 合并云端画面 + 原片音轨（约 0.2 秒，免二次重编码！）
+        if safeStart <= 0.02 && (totalDuration - safeEnd) <= 0.05 && !addTrialWatermark {
+            if let fastResult = try? await fastPassthroughMux(
+                origAsset: origAsset,
+                repairedAsset: repairedAsset,
+                repairedVideo: repairedVideo,
+                outputURL: outputURL,
+                totalDuration: totalDuration,
+                replaceDuration: replaceDuration,
+                renderSize: renderSize,
+                resolutionLabel: resolutionLabel,
+                isDemoOutput: isDemoOutput,
+                startedAt: startedAt
+            ) {
+                return fastResult
+            }
+        }
+
         let stitchExportURL = addTrialWatermark
             ? FileManager.default.temporaryDirectory
                 .appendingPathComponent("stitch-raw-\(UUID().uuidString)")
@@ -339,6 +359,74 @@ enum VideoClipService {
             url: outputURL,
             processingSeconds: Date().timeIntervalSince(startedAt),
             clipStart: safeStart,
+            clipDuration: replaceDuration,
+            totalDuration: finalDuration,
+            width: Int(renderSize.width),
+            height: Int(renderSize.height),
+            fileSizeBytes: fileSize,
+            resolutionLabel: resolutionLabel,
+            isDemoOutput: isDemoOutput
+        )
+    }
+
+    private static func fastPassthroughMux(
+        origAsset: AVAsset,
+        repairedAsset: AVAsset,
+        repairedVideo: AVAssetTrack,
+        outputURL: URL,
+        totalDuration: Double,
+        replaceDuration: Double,
+        renderSize: CGSize,
+        resolutionLabel: String,
+        isDemoOutput: Bool,
+        startedAt: Date
+    ) async throws -> VideoResult? {
+        let repDur = try await repairedAsset.load(.duration)
+        guard repDur.seconds.isFinite, repDur.seconds > 0.05 else { return nil }
+
+        let fastComp = AVMutableComposition()
+        guard let compVideo = fastComp.addMutableTrack(
+            withMediaType: .video,
+            preferredTrackID: kCMPersistentTrackID_Invalid
+        ) else { return nil }
+        try compVideo.insertTimeRange(CMTimeRange(start: .zero, duration: repDur), of: repairedVideo, at: .zero)
+        compVideo.preferredTransform = try await repairedVideo.load(.preferredTransform)
+
+        if let origAudio = try await origAsset.loadTracks(withMediaType: .audio).first,
+           let compAudio = fastComp.addMutableTrack(
+               withMediaType: .audio,
+               preferredTrackID: kCMPersistentTrackID_Invalid
+           ) {
+            let audioDur = min(repDur.seconds, totalDuration)
+            if audioDur > 0.02 {
+                try? compAudio.insertTimeRange(
+                    CMTimeRange(start: .zero, duration: CMTime(seconds: audioDur, preferredTimescale: 60000)),
+                    of: origAudio,
+                    at: .zero
+                )
+            }
+        }
+
+        try? FileManager.default.removeItem(at: outputURL)
+        guard let exporter = AVAssetExportSession(asset: fastComp, presetName: AVAssetExportPresetPassthrough) else {
+            return nil
+        }
+        exporter.outputURL = outputURL
+        exporter.outputFileType = .mp4
+        exporter.shouldOptimizeForNetworkUse = true
+        await exporter.export()
+        try Task.checkCancellation()
+        guard exporter.status == .completed else {
+            try? FileManager.default.removeItem(at: outputURL)
+            return nil
+        }
+
+        let finalDuration = (try? await AVURLAsset(url: outputURL).load(.duration).seconds) ?? repDur.seconds
+        let fileSize = Int64((try? outputURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        return VideoResult(
+            url: outputURL,
+            processingSeconds: Date().timeIntervalSince(startedAt),
+            clipStart: 0,
             clipDuration: replaceDuration,
             totalDuration: finalDuration,
             width: Int(renderSize.width),

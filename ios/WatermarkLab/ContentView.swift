@@ -1,4 +1,5 @@
 import SwiftUI
+import AVKit
 import PhotosUI
 import UniformTypeIdentifiers
 
@@ -304,6 +305,7 @@ struct VideoToolWorkspaceView: View {
     @State private var isLoadingPickedVideo = false
     @State private var importing = false
     @State private var comparing = false
+    @State private var resultPlayer: AVPlayer?
 
     var body: some View {
         Group {
@@ -318,6 +320,13 @@ struct VideoToolWorkspaceView: View {
         .inlineNavigationTitleIfSupported()
         .onAppear {
             model.selectTool(tool)
+            syncResultPlayer(for: model.result?.url)
+        }
+        .onDisappear {
+            resultPlayer?.pause()
+        }
+        .onChange(of: model.result?.url) { _, newURL in
+            syncResultPlayer(for: newURL)
         }
         .toolbar {
             ToolbarItemGroup(placement: .platformTrailing) {
@@ -469,10 +478,10 @@ struct VideoToolWorkspaceView: View {
                 .disabled(model.isImporting || isLoadingPickedVideo)
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Label("端云协同 · 支持 1 分钟以内视频处理", systemImage: "bolt.shield")
+                    Label("端云协同 · 支持 30 秒以内视频", systemImage: "bolt.shield")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(tool.accentColor)
-                    Text("• 本软件仅支持处理 1 分钟以内的视频：≤ 1 分钟直接处理整段；大于 1 分钟自动处理前 1 分钟并无缝拼回原片完整音轨；\n• 相册仅显示视频，导入后支持随时删除重传；\n• 切去微信或锁屏不丢单，回到 App 自动续传进度。")
+                    Text("• 请选择 30 秒以内的视频，处理更快、效果更稳；\n• 相册仅显示视频，导入后随时可删除重传；\n• 处理完成后直接在页面内播放预览，满意再保存到相册。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -488,6 +497,9 @@ struct VideoToolWorkspaceView: View {
         ScrollView {
             VStack(spacing: 14) {
                 previewCard
+                if let res = model.result {
+                    resultPreviewCard(res)
+                }
                 toolOptionsCard
                 actionCard
             }
@@ -552,19 +564,6 @@ struct VideoToolWorkspaceView: View {
             .clipShape(RoundedRectangle(cornerRadius: 14))
 
             TimelineScrubberView(model: model)
-
-            if model.isExceedingOneMinute {
-                HStack(alignment: .top, spacing: 6) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                    Text("本软件仅支持处理 1 分钟以内的视频，当前视频超过 1 分钟，点击开始后将自动处理前 60 秒并拼回原片。")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                }
-                .padding(8)
-                .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
-            }
 
             if tool == .eraseWatermark {
                 HStack {
@@ -652,14 +651,114 @@ struct VideoToolWorkspaceView: View {
         }
     }
 
+    private func syncResultPlayer(for url: URL?) {
+        resultPlayer?.pause()
+        if let url {
+            resultPlayer = AVPlayer(url: url)
+        } else {
+            resultPlayer = nil
+        }
+    }
+
+    private func resultPreviewCard(_ res: VideoResult) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("处理结果 · 直接播放（\(String(format: "%.1f", res.totalDuration))s）", systemImage: "checkmark.circle.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(tool.accentColor)
+                Spacer()
+                Button("前后对比") {
+                    resultPlayer?.pause()
+                    comparing = true
+                }
+                .font(.caption.weight(.semibold))
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+
+            if let player = resultPlayer {
+                VideoPlayer(player: player)
+                    .frame(height: 270)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+            }
+
+            HStack(spacing: 10) {
+                Button {
+                    model.saveResultToPhotos()
+                } label: {
+                    Label(
+                        model.savedToPhotos ? "已存相册" : "保存到相册",
+                        systemImage: model.savedToPhotos ? "checkmark.circle.fill" : "square.and.arrow.down"
+                    )
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(tool.accentColor)
+                .disabled(model.isSavingToPhotos)
+
+                ShareLink(item: res.url) {
+                    Label("分享", systemImage: "square.and.arrow.up")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+            }
+        }
+        .padding(12)
+        .background(.background, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private var formattedElapsed: String {
+        let secs = max(0, model.processingElapsedSeconds)
+        return String(format: "%02d:%02d", secs / 60, secs % 60)
+    }
+
+    private var currentStepIndex: Int {
+        switch model.stage {
+        case .idle: return 0
+        case .slicing: return 1
+        case .uploading: return 2
+        case .segmenting, .inpainting: return 3
+        case .downloading: return 4
+        case .stitching: return 5
+        }
+    }
+
     private var actionCard: some View {
         VStack(spacing: 10) {
             if model.isProcessing {
-                VStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.small)
+                            Text("AI 正在处理中")
+                                .font(.subheadline.weight(.semibold))
+                        }
+                        Spacer()
+                        Text("\(Int(round(model.progressFraction * 100)))% · \(formattedElapsed)")
+                            .font(.caption.monospacedDigit().weight(.bold))
+                            .foregroundStyle(tool.accentColor)
+                    }
+
                     ProgressView(value: model.progressFraction, total: 1.0)
                         .tint(tool.accentColor)
-                    HStack {
-                        Text(model.stageMessage)
+                        .animation(.linear(duration: 0.4), value: model.progressFraction)
+
+                    HStack(spacing: 4) {
+                        let steps: [(Int, String)] = [(1, "准备"), (2, "上传"), (3, "AI渲染"), (4, "下载"), (5, "合成")]
+                        ForEach(steps, id: \.0) { idx, title in
+                            HStack(spacing: 3) {
+                                Image(systemName: currentStepIndex > idx ? "checkmark.circle.fill" : (currentStepIndex == idx ? "circle.inset.filled" : "circle"))
+                                    .font(.caption2)
+                                Text(title)
+                                    .font(.caption2.weight(currentStepIndex == idx ? .semibold : .regular))
+                            }
+                            .foregroundStyle(currentStepIndex >= idx ? tool.accentColor : Color.secondary)
+                            .frame(maxWidth: .infinity)
+                        }
+                    }
+
+                    HStack(alignment: .top) {
+                        Text(model.stageMessage + (currentStepIndex == 3 ? "（云端渲染需数十秒，切后台不丢单）" : ""))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         Spacer()
@@ -668,14 +767,15 @@ struct VideoToolWorkspaceView: View {
                     }
                 }
                 .padding()
-                .background(.background, in: RoundedRectangle(cornerRadius: 14))
+                .background(.background, in: RoundedRectangle(cornerRadius: 16))
             } else {
                 Button {
+                    resultPlayer?.pause()
                     model.executeRemoval()
                 } label: {
                     HStack {
                         Image(systemName: tool.iconName)
-                        Text(model.isExceedingOneMinute ? "\(tool.actionButtonTitle)（前 60 秒）" : tool.actionButtonTitle)
+                        Text(model.result == nil ? tool.actionButtonTitle : "重新处理")
                     }
                     .font(.headline)
                     .frame(maxWidth: .infinity)
@@ -684,40 +784,6 @@ struct VideoToolWorkspaceView: View {
                 .buttonStyle(.borderedProminent)
                 .tint(tool.accentColor)
                 .disabled(!model.canExecute)
-
-                if let res = model.result {
-                    VStack(spacing: 10) {
-                        HStack {
-                            Label("成片已就绪（\(String(format: "%.1f", res.totalDuration))s）", systemImage: "checkmark.circle.fill")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.teal)
-                            Spacer()
-                            Button("前后对比") { comparing = true }
-                                .font(.caption.weight(.semibold))
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
-                        }
-
-                        HStack(spacing: 10) {
-                            Button {
-                                model.saveResultToPhotos()
-                            } label: {
-                                Label(model.savedToPhotos ? "已存相册" : "保存到相册", systemImage: model.savedToPhotos ? "checkmark.circle.fill" : "square.and.arrow.down")
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(model.isSavingToPhotos)
-
-                            ShareLink(item: res.url) {
-                                Label("分享", systemImage: "square.and.arrow.up")
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(.bordered)
-                        }
-                    }
-                    .padding()
-                    .background(.background, in: RoundedRectangle(cornerRadius: 16))
-                }
             }
         }
     }
