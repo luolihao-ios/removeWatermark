@@ -92,7 +92,7 @@ final class VideoEditorModel: ObservableObject {
     #endif
 
     static let unlimitedBetaMode = true
-    static let watermarkMaxProcessSeconds: Double = 60.0
+    static let maxVideoProcessSeconds: Double = 60.0
 
     static let defaultCatalog: [IAPProductCatalogItem] = [
         IAPProductCatalogItem(productId: "com.luolihao.watermarklab.pro.weekly", title: "Pro 连续包周", kind: "subscription", priceUsd: 4.99, credits: 100, periodLabel: "每周发放 100 点（约 50 秒视频处理）"),
@@ -136,10 +136,10 @@ final class VideoEditorModel: ObservableObject {
     var clipDuration: Double { max(0, draftEnd - draftStart) }
     var effectiveProcessEnd: Double {
         guard duration > 0 else { return 0 }
-        return activeTool == .eraseWatermark ? min(duration, Self.watermarkMaxProcessSeconds) : duration
+        return min(duration, Self.maxVideoProcessSeconds)
     }
-    var isWatermarkCappedAtOneMinute: Bool {
-        activeTool == .eraseWatermark && duration > Self.watermarkMaxProcessSeconds + 0.05
+    var isExceedingOneMinute: Bool {
+        duration > Self.maxVideoProcessSeconds + 0.05
     }
     var exceedsMaxDuration: Bool { Self.unlimitedBetaMode ? false : (clipDuration > 15.001) }
     var canExecute: Bool {
@@ -286,14 +286,19 @@ final class VideoEditorModel: ObservableObject {
                 duration = meta.duration
                 position = 0
                 draftStart = 0
-                draftEnd = Self.unlimitedBetaMode ? meta.duration : min(meta.duration, 5.0)
+                draftEnd = min(meta.duration, Self.maxVideoProcessSeconds)
                 tapPoint = nil
                 thumbnail = PlatformImage.fromCGImage(cg)
                 filmstrip = []
                 result = nil
                 savedToPhotos = false
                 stage = .idle
-                stageMessage = "已载入完整视频，点击下方按钮即可开始 AI 处理"
+                stageMessage = meta.duration > Self.maxVideoProcessSeconds + 0.05
+                    ? "当前视频超过 1 分钟，将自动处理前 60 秒并拼回原片"
+                    : "已载入完整视频，点击下方按钮即可开始 AI 处理"
+                if meta.duration > Self.maxVideoProcessSeconds + 0.05 {
+                    errorMessage = "当前视频时长约 \(Int(round(meta.duration))) 秒（超过 1 分钟）。本软件仅支持处理 1 分钟以内的视频，点击开始后将自动处理前 1 分钟并无缝拼回原片；你也可以点击「删除重传」更换 1 分钟以内的视频。"
+                }
                 recomputeQuote()
                 generateFilmstrip(for: copied, duration: meta.duration)
             } catch {
@@ -528,7 +533,7 @@ final class VideoEditorModel: ObservableObject {
 
             let tool = activeTool
             let s: Double = 0
-            let e: Double = (tool == .eraseWatermark) ? min(meta.duration, Self.watermarkMaxProcessSeconds) : meta.duration
+            let e: Double = min(meta.duration, Self.maxVideoProcessSeconds)
             let target = tool.title
             let tier = resolutionTier
             let limitFPS = cap30FPS

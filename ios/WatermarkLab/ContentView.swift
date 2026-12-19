@@ -469,12 +469,10 @@ struct VideoToolWorkspaceView: View {
                 .disabled(model.isImporting || isLoadingPickedVideo)
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Label(tool == .eraseWatermark ? "智能无痕去字幕与水印" : "端云协同 · 测试版不限点数", systemImage: "bolt.shield")
+                    Label("端云协同 · 支持 1 分钟以内视频处理", systemImage: "bolt.shield")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(tool.accentColor)
-                    Text(tool == .eraseWatermark
-                         ? "• 视频小于等于 1 分钟时处理整段；大于 1 分钟时自动去除前 1 分钟的字幕和水印，并无缝拼回原片完整音轨；\n• 相册仅显示视频，导入后支持随时删除重传；\n• 切去微信或锁屏不丢单，回到 App 自动续传进度。"
-                         : "• 测试版已放开点数限制，导入后直接处理完整视频；\n• 相册仅显示视频，导入后支持随时删除重传；\n• 切去微信或锁屏不丢单，回到 App 自动续传进度。")
+                    Text("• 本软件仅支持处理 1 分钟以内的视频：≤ 1 分钟直接处理整段；大于 1 分钟自动处理前 1 分钟并无缝拼回原片完整音轨；\n• 相册仅显示视频，导入后支持随时删除重传；\n• 切去微信或锁屏不丢单，回到 App 自动续传进度。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -555,15 +553,17 @@ struct VideoToolWorkspaceView: View {
 
             TimelineScrubberView(model: model)
 
-            if tool == .eraseWatermark && model.isWatermarkCappedAtOneMinute {
-                HStack(spacing: 6) {
-                    Image(systemName: "info.circle.fill")
-                        .foregroundStyle(.teal)
-                    Text("当前视频超过 1 分钟，将自动去除前 60 秒的字幕与水印并拼回原片")
+            if model.isExceedingOneMinute {
+                HStack(alignment: .top, spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                    Text("本软件仅支持处理 1 分钟以内的视频，当前视频超过 1 分钟，点击开始后将自动处理前 60 秒并拼回原片。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
                 }
+                .padding(8)
+                .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
             }
 
             if tool == .eraseWatermark {
@@ -675,7 +675,7 @@ struct VideoToolWorkspaceView: View {
                 } label: {
                     HStack {
                         Image(systemName: tool.iconName)
-                        Text(model.isWatermarkCappedAtOneMinute ? "开始无痕去水印（前 60 秒）" : tool.actionButtonTitle)
+                        Text(model.isExceedingOneMinute ? "\(tool.actionButtonTitle)（前 60 秒）" : tool.actionButtonTitle)
                     }
                     .font(.headline)
                     .frame(maxWidth: .infinity)
