@@ -234,6 +234,28 @@ struct ImageEraserView: View {
                         .padding(10)
                         .allowsHitTesting(false)
                     }
+
+                    if !isRunning {
+                        VStack {
+                            HStack {
+                                Spacer()
+                                Button {
+                                    clearCurrentImage()
+                                } label: {
+                                    Label("删除", systemImage: "xmark.circle.fill")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 5)
+                                        .background(.black.opacity(0.68), in: Capsule())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("删除当前图片")
+                            }
+                            Spacer()
+                        }
+                        .padding(10)
+                    }
                 }
                 .contentShape(Rectangle())
                 .gesture(
@@ -294,6 +316,30 @@ struct ImageEraserView: View {
                 Text("在图片上直接拖动手指即可框选任意图标、水印或路人")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            }
+
+            if !isRunning {
+                HStack(spacing: 10) {
+                    Button {
+                        showImageAlbumPicker = true
+                    } label: {
+                        Label("重新选图", systemImage: "arrow.triangle.2.circlepath")
+                            .font(.subheadline.weight(.medium))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+
+                    Button(role: .destructive) {
+                        clearCurrentImage()
+                    } label: {
+                        Label("删除重传", systemImage: "trash")
+                            .font(.subheadline.weight(.medium))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
             }
         }
         .padding(12)
@@ -372,6 +418,17 @@ struct ImageEraserView: View {
                 }
             }
         }
+    }
+
+    private func clearCurrentImage() {
+        guard !isRunning else { return }
+        originalImage = nil
+        originalData = nil
+        resultImage = nil
+        resultData = nil
+        savedToPhotos = false
+        isHoldingOriginal = false
+        statusText = "选图后可直接框选图标、Logo、水印或路人，3~5 秒同步无痕出图"
     }
 
     private func loadImageBytes(_ raw: Data) {

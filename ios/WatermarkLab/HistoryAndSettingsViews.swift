@@ -329,7 +329,7 @@ struct TimelineScrubberView: View {
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text("完整视频处理 · 不限时长")
+                Text(model.isWatermarkCappedAtOneMinute ? "大于 1 分钟 · 将去除前 60 秒" : "整段视频处理")
                     .font(.caption2.weight(.medium))
                     .foregroundStyle(.teal)
             }

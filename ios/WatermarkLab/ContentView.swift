@@ -469,10 +469,12 @@ struct VideoToolWorkspaceView: View {
                 .disabled(model.isImporting || isLoadingPickedVideo)
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Label("端云协同 · 测试版不限时长", systemImage: "bolt.shield")
+                    Label(tool == .eraseWatermark ? "智能无痕去字幕与水印" : "端云协同 · 测试版不限点数", systemImage: "bolt.shield")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(tool.accentColor)
-                    Text("• 测试版已全面放开点数与视频时长限制，导入后直接处理完整视频；\n• 相册仅显示视频，云端由火山引擎 AI MediaKit 专业引擎处理并保留完整音轨；\n• 切去微信或锁屏不丢单，回到 App 自动续传进度。")
+                    Text(tool == .eraseWatermark
+                         ? "• 视频小于等于 1 分钟时处理整段；大于 1 分钟时自动去除前 1 分钟的字幕和水印，并无缝拼回原片完整音轨；\n• 相册仅显示视频，导入后支持随时删除重传；\n• 切去微信或锁屏不丢单，回到 App 自动续传进度。"
+                         : "• 测试版已放开点数限制，导入后直接处理完整视频；\n• 相册仅显示视频，导入后支持随时删除重传；\n• 切去微信或锁屏不丢单，回到 App 自动续传进度。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -489,9 +491,6 @@ struct VideoToolWorkspaceView: View {
             VStack(spacing: 14) {
                 previewCard
                 toolOptionsCard
-                if tool == .eraseWatermark {
-                    conversationalCard
-                }
                 actionCard
             }
             .padding()
@@ -528,15 +527,48 @@ struct VideoToolWorkspaceView: View {
                 } else {
                     ProgressView().tint(.white)
                 }
+
+                if !model.isProcessing {
+                    VStack {
+                        HStack {
+                            Spacer()
+                            Button {
+                                model.clearCurrentVideo()
+                            } label: {
+                                Label("删除", systemImage: "xmark.circle.fill")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(.black.opacity(0.68), in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("删除当前视频")
+                        }
+                        Spacer()
+                    }
+                    .padding(10)
+                }
             }
             .frame(height: 290)
             .clipShape(RoundedRectangle(cornerRadius: 14))
 
             TimelineScrubberView(model: model)
 
+            if tool == .eraseWatermark && model.isWatermarkCappedAtOneMinute {
+                HStack(spacing: 6) {
+                    Image(systemName: "info.circle.fill")
+                        .foregroundStyle(.teal)
+                    Text("当前视频超过 1 分钟，将自动去除前 60 秒的字幕与水印并拼回原片")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                }
+            }
+
             if tool == .eraseWatermark {
                 HStack {
-                    Text(model.tapPoint == nil ? "可选：轻点画面指定固定水印位置；滚动水印无需点选" : "已锁定局部区域（点击右侧清除可恢复全画面识别）")
+                    Text(model.tapPoint == nil ? "可选：轻点画面指定固定水印位置；滚动水印/全屏字幕无需点选" : "已锁定局部区域（点击右侧清除可恢复全画面识别）")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                     Spacer()
@@ -544,6 +576,31 @@ struct VideoToolWorkspaceView: View {
                         Button("清除标记") { model.tapPoint = nil }
                             .font(.caption2.weight(.semibold))
                     }
+                }
+            }
+
+            if !model.isProcessing {
+                HStack(spacing: 10) {
+                    Button {
+                        showVideoAlbumPicker = true
+                    } label: {
+                        Label("重新选择视频", systemImage: "arrow.triangle.2.circlepath")
+                            .font(.subheadline.weight(.medium))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(model.isImporting || isLoadingPickedVideo)
+
+                    Button(role: .destructive) {
+                        model.clearCurrentVideo()
+                    } label: {
+                        Label("删除重传", systemImage: "trash")
+                            .font(.subheadline.weight(.medium))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
                 }
             }
         }
@@ -595,53 +652,6 @@ struct VideoToolWorkspaceView: View {
         }
     }
 
-    private var conversationalCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label("一句话指定要去掉的水印或字幕", systemImage: "bubble.left.and.text.bubble.right.fill")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.teal)
-
-            if let lastReply = model.messages.last {
-                Text(lastReply.text)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            HStack(spacing: 8) {
-                TextField(tool.defaultPromptPlaceholder, text: $model.promptInput)
-                    .textFieldStyle(.roundedBorder)
-                    .disabled(model.isProcessing || model.isParsingIntent)
-                    .onSubmit { model.sendPrompt() }
-
-                Button {
-                    model.sendPrompt()
-                } label: {
-                    if model.isParsingIntent {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Text("解析")
-                    }
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(model.promptInput.trimmingCharacters(in: .whitespaces).isEmpty || model.isProcessing || model.isParsingIntent)
-            }
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(["去掉全程滚动水印", "去掉全程底部字幕", "擦掉右上角文字角标"], id: \.self) { chip in
-                        Button(chip) { model.sendPrompt(chip) }
-                            .font(.caption)
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                            .disabled(model.isProcessing)
-                    }
-                }
-            }
-        }
-        .padding()
-        .background(.background, in: RoundedRectangle(cornerRadius: 16))
-    }
-
     private var actionCard: some View {
         VStack(spacing: 10) {
             if model.isProcessing {
@@ -665,7 +675,7 @@ struct VideoToolWorkspaceView: View {
                 } label: {
                     HStack {
                         Image(systemName: tool.iconName)
-                        Text(tool.actionButtonTitle)
+                        Text(model.isWatermarkCappedAtOneMinute ? "开始无痕去水印（前 60 秒）" : tool.actionButtonTitle)
                     }
                     .font(.headline)
                     .frame(maxWidth: .infinity)

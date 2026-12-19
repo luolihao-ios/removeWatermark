@@ -92,6 +92,7 @@ final class VideoEditorModel: ObservableObject {
     #endif
 
     static let unlimitedBetaMode = true
+    static let watermarkMaxProcessSeconds: Double = 60.0
 
     static let defaultCatalog: [IAPProductCatalogItem] = [
         IAPProductCatalogItem(productId: "com.luolihao.watermarklab.pro.weekly", title: "Pro 连续包周", kind: "subscription", priceUsd: 4.99, credits: 100, periodLabel: "每周发放 100 点（约 50 秒视频处理）"),
@@ -133,9 +134,16 @@ final class VideoEditorModel: ObservableObject {
     }
 
     var clipDuration: Double { max(0, draftEnd - draftStart) }
+    var effectiveProcessEnd: Double {
+        guard duration > 0 else { return 0 }
+        return activeTool == .eraseWatermark ? min(duration, Self.watermarkMaxProcessSeconds) : duration
+    }
+    var isWatermarkCappedAtOneMinute: Bool {
+        activeTool == .eraseWatermark && duration > Self.watermarkMaxProcessSeconds + 0.05
+    }
     var exceedsMaxDuration: Bool { Self.unlimitedBetaMode ? false : (clipDuration > 15.001) }
     var canExecute: Bool {
-        source != nil && !isImporting && !isProcessing && clipDuration >= 0.2 && !exceedsMaxDuration
+        source != nil && !isImporting && !isProcessing && effectiveProcessEnd >= 0.2 && !exceedsMaxDuration
     }
 
     func selectTool(_ tool: AIToolID) {
@@ -214,6 +222,29 @@ final class VideoEditorModel: ObservableObject {
         } catch {
             errorMessage = "无法连接后端：\(error.localizedDescription)"
         }
+    }
+
+    func clearCurrentVideo() {
+        guard !isProcessing else { return }
+        thumbnailTask?.cancel()
+        filmstripTask?.cancel()
+        if let previous = source, pendingSnapshot?.sourceFilename != previous.lastPathComponent {
+            try? FileManager.default.removeItem(at: previous)
+        }
+        source = nil
+        metadata = nil
+        thumbnail = nil
+        filmstrip = []
+        duration = 0
+        position = 0
+        draftStart = 0
+        draftEnd = 0
+        tapPoint = nil
+        result = nil
+        savedToPhotos = false
+        stage = .idle
+        stageMessage = "请导入视频开始处理"
+        quote = nil
     }
 
     func importVideo(_ url: URL, moveIfTemporary: Bool = false) async {
@@ -496,9 +527,9 @@ final class VideoEditorModel: ObservableObject {
             progressFraction = 0.08
 
             let tool = activeTool
-            let s = Self.unlimitedBetaMode ? 0 : draftStart
-            let e = Self.unlimitedBetaMode ? meta.duration : draftEnd
-            let target = draftTarget.trimmingCharacters(in: .whitespaces).isEmpty ? tool.title : draftTarget
+            let s: Double = 0
+            let e: Double = (tool == .eraseWatermark) ? min(meta.duration, Self.watermarkMaxProcessSeconds) : meta.duration
+            let target = tool.title
             let tier = resolutionTier
             let limitFPS = cap30FPS
             let tap = tapPoint
