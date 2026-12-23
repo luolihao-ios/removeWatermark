@@ -115,6 +115,8 @@ final class VideoEditorModel: ObservableObject {
     init() {
         self.demoMode = UserDefaults.standard.bool(forKey: "watermarklab.demoMode")
         self.pendingSnapshot = Self.loadPendingSnapshot()
+        let isRunningUnitTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        guard !isRunningUnitTests else { return }
         Task {
             backendURLInput = await apiClient.baseURLString
             storeManager.startListening(apiClient: apiClient) { [weak self] updatedWallet in
