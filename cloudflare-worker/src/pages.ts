@@ -150,7 +150,7 @@ export const ADMIN_HTML = `<!doctype html>
         '<tr><td>'+j.created_at.slice(5,16)+'</td><td>'+j.tool_id+'</td><td>'+j.status+'</td><td>'+(j.end_sec-j.start_sec).toFixed(1)+'s / '+j.credits_charged+'点</td><td>'+fmtAccount(j)+'</td><td>'+(j.error_message||'')+'</td></tr>'
       ).join('');
       document.querySelector('#usersTable tbody').innerHTML = d.recent_users.map(u =>
-        '<tr><td>'+fmtAccount(u)+'</td><td>'+fmtType(u)+'</td><td>'+u.credits_balance+'</td><td>'+u.created_at.slice(5,16)+'</td><td><button onclick="pickUser(\''+u.user_id+'\')" style="padding:4px 10px;font-size:12px;">选中调分</button></td></tr>'
+        '<tr><td>'+fmtAccount(u)+'</td><td>'+fmtType(u)+'</td><td>'+u.credits_balance+'</td><td>'+u.created_at.slice(5,16)+'</td><td><button data-uid="'+u.user_id+'" onclick="pickUser(this.dataset.uid)" style="padding:4px 10px;font-size:12px;">选中调分</button></td></tr>'
       ).join('');
     }
     async function grantCredits() {
