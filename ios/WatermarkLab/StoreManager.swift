@@ -4,11 +4,9 @@ import StoreKit
 @MainActor
 final class StoreManager: ObservableObject {
     static let productIDs: [String] = [
-        "com.luolihao.watermarklab.pro.weekly",
-        "com.luolihao.watermarklab.pro.monthly",
-        "com.luolihao.watermarklab.pro.yearly",
         "com.luolihao.watermarklab.credits.100",
-        "com.luolihao.watermarklab.credits.500",
+        "com.luolihao.watermarklab.credits.300",
+        "com.luolihao.watermarklab.credits.800",
     ]
 
     @Published var storeProducts: [Product] = []

@@ -1,8 +1,9 @@
 import { resolveTool, ToolId } from './tools.js';
 
-export const MAX_CLIP_SECONDS = 15.0;
+export const MAX_CLIP_SECONDS = 30.0;
 export const CREDITS_PER_SECOND = 2;
-export const TRIAL_CREDITS = 10;
+// Global free trial pool = 30 seconds of watermark removal (30s × 2 credits/s = 60 credits)
+export const TRIAL_CREDITS = 60;
 
 export interface IAPProductCatalogItem {
   product_id: string;
@@ -14,45 +15,29 @@ export interface IAPProductCatalogItem {
 }
 
 export const PRODUCT_CATALOG: Record<string, IAPProductCatalogItem> = {
-  'com.luolihao.watermarklab.pro.weekly': {
-    product_id: 'com.luolihao.watermarklab.pro.weekly',
-    title: 'Pro 连续包周',
-    kind: 'subscription',
-    price_usd: 4.99,
-    credits: 100,
-    period_label: '每周发放 100 点（约 50 秒视频处理）',
-  },
-  'com.luolihao.watermarklab.pro.monthly': {
-    product_id: 'com.luolihao.watermarklab.pro.monthly',
-    title: 'Pro 连续包月',
-    kind: 'subscription',
-    price_usd: 12.99,
-    credits: 300,
-    period_label: '每月发放 300 点（约 150 秒视频处理）',
-  },
-  'com.luolihao.watermarklab.pro.yearly': {
-    product_id: 'com.luolihao.watermarklab.pro.yearly',
-    title: 'Pro 连续包年',
-    kind: 'subscription',
-    price_usd: 59.99,
-    credits: 350,
-    period_label: '每月发放 350 点（按月发防刷）',
-  },
   'com.luolihao.watermarklab.credits.100': {
     product_id: 'com.luolihao.watermarklab.credits.100',
-    title: '100 点算力加油包',
+    title: 'Starter Pack',
     kind: 'consumable',
-    price_usd: 3.99,
+    price_usd: 2.99,
     credits: 100,
-    period_label: '永久有效 · 跨端同步',
+    period_label: 'Up to 50s video erase · Never expires',
   },
-  'com.luolihao.watermarklab.credits.500': {
-    product_id: 'com.luolihao.watermarklab.credits.500',
-    title: '500 点算力加油包',
+  'com.luolihao.watermarklab.credits.300': {
+    product_id: 'com.luolihao.watermarklab.credits.300',
+    title: 'Standard Pack',
+    kind: 'consumable',
+    price_usd: 6.99,
+    credits: 300,
+    period_label: 'Up to 150s video erase · Save 22%',
+  },
+  'com.luolihao.watermarklab.credits.800': {
+    product_id: 'com.luolihao.watermarklab.credits.800',
+    title: 'Pro Pack',
     kind: 'consumable',
     price_usd: 14.99,
-    credits: 500,
-    period_label: '永久有效 · 折合 7.5 折',
+    credits: 800,
+    period_label: 'Up to 400s video erase · Save 37%',
   },
 };
 
@@ -105,13 +90,15 @@ export function calculateQuote(params: {
 
   const billableSeconds = Math.max(1, Math.ceil(duration - 1e-6));
   const ratePerSec = tool.credits_per_second || CREDITS_PER_SECOND;
-  const baseCredits = unlimited ? 0 : Math.max(2, billableSeconds * ratePerSec);
+  const baseCredits = unlimited ? 0 : Math.max(ratePerSec, billableSeconds * ratePerSec);
   const longSide = Math.max(params.width || 1080, params.height || 1920);
   const tier = (params.resolution_tier || '1080p').toLowerCase();
   const resMult = tier === '4k' || tier === '2k' || (longSide > 1920 && tier !== '1080p') ? 2.0 : 1.0;
   const fpsMult = (params.fps || 30) > 35.0 ? 1.5 : 1.0;
   const totalCredits = unlimited ? 0 : Math.ceil(baseCredits * resMult * fpsMult);
-  const estimatedUsdCost = Math.round(billableSeconds * 0.003 * resMult * 10000) / 10000;
+  // Real Volcengine billed cost: ~¥0.0165/s (~$0.0023/s) for watermark/matte/enhance; ~$0.0001/s for auto_subtitle
+  const unitUsd = tool.id === 'auto_subtitle' ? 0.0001 : 0.0023;
+  const estimatedUsdCost = Math.round(billableSeconds * unitUsd * resMult * 10000) / 10000;
 
   return {
     billable_seconds: billableSeconds,

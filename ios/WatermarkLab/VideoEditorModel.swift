@@ -94,15 +94,14 @@ final class VideoEditorModel: ObservableObject {
     private var macActivity: NSObjectProtocol?
     #endif
 
-    static let unlimitedBetaMode = true
+    static let unlimitedBetaMode = false
     static let maxVideoDurationSeconds: Double = 30.0
+    static let freeTrialCredits: Int = 60
 
     static let defaultCatalog: [IAPProductCatalogItem] = [
-        IAPProductCatalogItem(productId: "com.luolihao.watermarklab.pro.weekly", title: "Pro 连续包周", kind: "subscription", priceUsd: 4.99, credits: 100, periodLabel: "每周发放 100 点（约 50 秒视频处理）"),
-        IAPProductCatalogItem(productId: "com.luolihao.watermarklab.pro.monthly", title: "Pro 连续包月", kind: "subscription", priceUsd: 12.99, credits: 300, periodLabel: "每月发放 300 点（约 150 秒视频处理）"),
-        IAPProductCatalogItem(productId: "com.luolihao.watermarklab.pro.yearly", title: "Pro 连续包年", kind: "subscription", priceUsd: 59.99, credits: 350, periodLabel: "每月发放 350 点（按月发防刷）"),
-        IAPProductCatalogItem(productId: "com.luolihao.watermarklab.credits.100", title: "100 点加油包", kind: "consumable", priceUsd: 3.99, credits: 100, periodLabel: "永久有效 · 跨端同步"),
-        IAPProductCatalogItem(productId: "com.luolihao.watermarklab.credits.500", title: "500 点加油包", kind: "consumable", priceUsd: 14.99, credits: 500, periodLabel: "永久有效 · 折合 7.5 折"),
+        IAPProductCatalogItem(productId: "com.luolihao.watermarklab.credits.100", title: "Starter Pack", kind: "consumable", priceUsd: 2.99, credits: 100, periodLabel: "Up to 50s video erase · Never expires"),
+        IAPProductCatalogItem(productId: "com.luolihao.watermarklab.credits.300", title: "Standard Pack", kind: "consumable", priceUsd: 6.99, credits: 300, periodLabel: "Up to 150s video erase · Save 22%"),
+        IAPProductCatalogItem(productId: "com.luolihao.watermarklab.credits.800", title: "Pro Pack", kind: "consumable", priceUsd: 14.99, credits: 800, periodLabel: "Up to 400s video erase · Save 37%"),
     ]
 
     nonisolated private static var persistentSourcesFolder: URL {
@@ -123,6 +122,11 @@ final class VideoEditorModel: ObservableObject {
             await refreshAuthIfOnline()
             await refreshHistory()
             await resumePendingJobIfNeeded()
+            let welcomeKey = "watermarklab.hasSeenWelcomePaywall.v1"
+            if !UserDefaults.standard.bool(forKey: welcomeKey) {
+                UserDefaults.standard.set(true, forKey: welcomeKey)
+                showPaywall = true
+            }
         }
     }
 
@@ -144,7 +148,7 @@ final class VideoEditorModel: ObservableObject {
     var isExceedingLimit: Bool {
         duration > Self.maxVideoDurationSeconds + 0.05
     }
-    var exceedsMaxDuration: Bool { Self.unlimitedBetaMode ? false : (clipDuration > 15.001) }
+    var exceedsMaxDuration: Bool { false }
     var canExecute: Bool {
         source != nil && !isImporting && !isProcessing && effectiveProcessEnd >= 0.2
     }
@@ -425,47 +429,33 @@ final class VideoEditorModel: ObservableObject {
     }
 
     func recomputeQuote() {
-        guard let meta = metadata, clipDuration > 0 else {
+        guard let meta = metadata, effectiveProcessEnd > 0 else {
             quote = nil
             return
         }
         let tool = activeTool
-        if Self.unlimitedBetaMode {
-            let billable = max(1, Int(ceil(clipDuration)))
-            quote = JobQuote(
-                billableSeconds: billable,
-                baseCredits: 0,
-                resolutionMultiplier: 1.0,
-                fpsMultiplier: 1.0,
-                totalCredits: 0,
-                estimatedUsdCost: 0,
-                sufficientCredits: true,
-                maxClipSeconds: 0
-            )
-            return
-        }
-        let clippedDuration = min(15.0, clipDuration)
-        let billable = max(1, Int(ceil(clippedDuration)))
-        let base = max(2, billable * tool.creditsPerSecond)
+        let processSec = effectiveProcessEnd
+        let billable = max(1, Int(ceil(processSec - 1e-6)))
+        let base = max(tool.creditsPerSecond, billable * tool.creditsPerSecond)
         let resMult: Double = (resolutionTier == .uhd4k || (max(meta.width, meta.height) > 1920 && resolutionTier == .uhd4k)) ? 2.0 : 1.0
         let effectiveFPS = cap30FPS ? min(30.0, meta.nominalFrameRate) : meta.nominalFrameRate
         let fpsMult: Double = effectiveFPS > 35.0 ? 1.5 : 1.0
-        let total = Int(ceil(Double(base) * resMult * fpsMult))
-        let balance = wallet?.creditsBalance ?? 10
+        let total = Self.unlimitedBetaMode ? 0 : Int(ceil(Double(base) * resMult * fpsMult))
+        let balance = wallet?.creditsBalance ?? Self.freeTrialCredits
         quote = JobQuote(
             billableSeconds: billable,
             baseCredits: base,
             resolutionMultiplier: resMult,
             fpsMultiplier: fpsMult,
             totalCredits: total,
-            estimatedUsdCost: Double(billable) * 0.003 * resMult,
-            sufficientCredits: demoMode ? true : (balance >= total),
-            maxClipSeconds: 15.0
+            estimatedUsdCost: Double(billable) * (tool == .autoSubtitle ? 0.0001 : 0.0023) * resMult,
+            sufficientCredits: (Self.unlimitedBetaMode || demoMode) ? true : (balance >= total),
+            maxClipSeconds: Self.maxVideoDurationSeconds
         )
 
-        if !demoMode && !exceedsMaxDuration {
-            let s = draftStart
-            let e = draftEnd
+        if !demoMode && !Self.unlimitedBetaMode {
+            let s: Double = 0
+            let e = processSec
             let tier = resolutionTier
             let adjustedMeta = VideoMetadata(
                 width: meta.width,
@@ -541,7 +531,8 @@ final class VideoEditorModel: ObservableObject {
             let limitFPS = cap30FPS
             let tap = tapPoint
             let isDemo = demoMode
-            let isTrialUser = Self.unlimitedBetaMode ? false : !(wallet?.isPro ?? false)
+            // 新用户 30 秒免费体验导出无试用水印
+            let isTrialUser = false
             let toolOptions = buildToolOptions(for: tool)
             let effectiveMeta = VideoMetadata(
                 width: meta.width,

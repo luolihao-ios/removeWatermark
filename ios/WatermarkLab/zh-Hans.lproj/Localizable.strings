@@ -1,0 +1,169 @@
+/* App & Home */
+"app.title" = "净帧 · AI 工坊";
+"home.banner.title" = "AI 视频与图片工坊";
+"home.banner.trial_left" = "剩余 %d 积分 · 含 30 秒免费体验";
+"home.banner.balance_apple" = "剩余 %d 积分 · 已同步 Apple ID";
+"home.banner.topup" = "购买积分";
+"home.choose_tool" = "选择 AI 工具";
+"home.recent" = "最近成片";
+"home.all_history" = "全部记录";
+"home.pending_title" = "云端任务仍在处理中，点击查看进度";
+"common.ok" = "知道了";
+"common.done" = "完成";
+"common.cancel" = "取消";
+"common.close" = "关闭";
+"common.notice" = "提示";
+"common.delete" = "删除";
+"common.share" = "分享";
+"common.save_photos" = "保存到相册";
+"common.saved_photos" = "已存相册";
+"common.credits_unit" = "%d 积分";
+"common.history" = "历史与存储";
+"common.settings" = "设置";
+"common.wallet" = "积分钱包";
+
+/* Tools */
+"tool.erase_watermark.title" = "去字幕水印";
+"tool.erase_watermark.sub" = "无痕去除滚动字幕、文字与角标";
+"tool.erase_watermark.badge" = "最热门";
+"tool.erase_watermark.price" = "2 积分/秒";
+"tool.erase_watermark.cta" = "开始无痕去水印";
+
+"tool.enhance_video.title" = "画质增强";
+"tool.enhance_video.sub" = "模糊视频一键超清去噪锐化";
+"tool.enhance_video.badge" = "超清修复";
+"tool.enhance_video.price" = "2 积分/秒";
+"tool.enhance_video.cta" = "开始画质增强";
+
+"tool.auto_subtitle.title" = "AI 自动字幕";
+"tool.auto_subtitle.sub" = "自动识别语音并烧录精致字幕";
+"tool.auto_subtitle.badge" = "口播神器";
+"tool.auto_subtitle.price" = "1 积分/秒";
+"tool.auto_subtitle.cta" = "开始识别加字幕";
+
+"tool.portrait_matte.title" = "人像抠图";
+"tool.portrait_matte.sub" = "免绿幕一键抠出人像换背景";
+"tool.portrait_matte.badge" = "免绿幕";
+"tool.portrait_matte.price" = "2 积分/秒";
+"tool.portrait_matte.cta" = "开始人像抠图";
+
+"tool.erase_image.title" = "图片消除";
+"tool.erase_image.sub" = "框选或一键无痕去图标、文字与路人";
+"tool.erase_image.badge" = "秒出图";
+"tool.erase_image.price" = "2 积分/张";
+"tool.erase_image.cta" = "开始图片消除";
+
+/* Options */
+"opt.enhance.title" = "画质增强风格";
+"opt.enhance.hd" = "清晰锐化（推荐）";
+"opt.enhance.natural" = "自然质感";
+"opt.matte.title" = "抠图替换背景色";
+"opt.matte.green" = "绿幕";
+"opt.matte.white" = "纯白底";
+"opt.matte.black" = "暗夜黑";
+"opt.sub.title" = "字幕显示位置";
+"opt.sub.bottom" = "底部居中";
+"opt.sub.lower" = "偏下三分之一";
+"opt.sub.center" = "画面正中";
+"opt.sub.top" = "顶部居中";
+"opt.img.title" = "消除模式";
+"opt.img.area" = "框选消除";
+"opt.img.icon" = "全图去图标";
+"opt.img.text" = "全图去文字";
+
+/* Video Workspace */
+"video.pick_album" = "从系统相册选择视频";
+"video.pick_files" = "从“文件”导入视频";
+"video.loading" = "正在读取并解析视频…";
+"video.tips.title" = "端云协同 · 不限上传视频长度";
+"video.tips.body" = "• 30 秒以内视频直接处理整段；超过 30 秒自动剪断截取前 30 秒并生成 30 秒成片；\n• 相册仅显示视频，导入后随时可删除重传；\n• 完成后直接在页面内播放预览，失败 100% 自动退还积分。";
+"video.trim_notice" = "当前视频超过 30 秒，将自动截取前 30 秒处理并生成 30 秒成片。";
+"video.tap_hint_empty" = "可选：轻点画面指定固定水印位置；滚动水印/全屏字幕无需点选";
+"video.tap_hint_locked" = "已锁定局部区域（点右侧清除可恢复全画面识别）";
+"video.clear_pin" = "清除标记";
+"video.reselect" = "重新选择视频";
+"video.delete_reupload" = "删除重传";
+"video.result.header" = "处理结果 · 直接播放（%.1fs）";
+"video.result.compare" = "前后对比";
+"video.processing.title" = "AI 正在处理中";
+"video.processing.bg_hint" = "（云端渲染需数十秒，切后台不丢单）";
+"video.step.1" = "准备";
+"video.step.2" = "上传";
+"video.step.3" = "AI渲染";
+"video.step.4" = "下载";
+"video.step.5" = "合成";
+"video.cta.first30" = "%@（前 30 秒）";
+"video.cta.rerun" = "重新处理";
+"video.est_cost" = "本次预计消耗 %d 积分（当前余额 %d）";
+"video.insufficient_cta" = "积分不足 · 立即充值";
+"video.scrubber.full" = "整段视频处理";
+"video.scrubber.trimmed" = "超 30 秒 · 自动剪断取前 30 秒";
+
+/* Image Workspace */
+"img.empty.title" = "AI 图片无痕消除";
+"img.empty.sub" = "支持框选任意区域去除图标、Logo、水印或路人（2 积分/张，秒出图）";
+"img.pick_album" = "从相册选择图片";
+"img.pick_files" = "从“文件”导入图片";
+"img.loading" = "正在读取相册图片…";
+"img.tag.original" = "原图";
+"img.tag.erased" = "消除后";
+"img.compare.show_orig" = "看原图对比";
+"img.compare.show_res" = "切回消除后";
+"img.refine_next" = "继续精修下一处";
+"img.drag_hint" = "在图片上直接拖动手指即可框选任意图标、水印或路人";
+"img.reselect" = "重新选图";
+"img.running" = "AI 正在无痕消除图片（约 3~5 秒）…";
+"img.cta.start" = "开始 AI 图片消除（2 积分）";
+"img.cta.rerun" = "重新消除（2 积分）";
+"img.status.ready" = "拖动框选或选全图模式即可消除";
+"img.status.done" = "图片无痕消除完成！消耗 2 积分";
+
+/* Paywall */
+"paywall.title" = "获取 AI 算力积分";
+"paywall.subtitle" = "一键去除视频字幕与水印、超清画质增强、人像抠图与图片消除。";
+"paywall.free_badge" = "新用户免费体验";
+"paywall.free_title" = "免费赠送 60 积分（30 秒完整体验）";
+"paywall.free_desc" = "所有工具通用，相当于免费体验 30 秒去水印/增强/抠图，导出无水印。";
+"paywall.free_remaining" = "当前可用余额：%d 积分";
+"paywall.pack.starter.title" = "入门包";
+"paywall.pack.starter.sub" = "100 积分 · 约 50 秒视频去水印";
+"paywall.pack.standard.title" = "标准包";
+"paywall.pack.standard.sub" = "300 积分 · 约 150 秒视频去水印";
+"paywall.pack.pro.title" = "专业大包";
+"paywall.pack.pro.sub" = "800 积分 · 约 400 秒视频去水印";
+"paywall.badge.popular" = "最多人选";
+"paywall.badge.best" = "最划算";
+"paywall.save_hint" = "相比入门包单价立省 %d%%";
+"paywall.cta" = "立即购买 %@ · %@";
+"paywall.start_free" = "先使用免费额度（剩余 %d 积分）";
+"paywall.reassurance" = "单次买断 · 积分永久有效 · 无自动续费 · 失败 100% 自动退分";
+"paywall.restore" = "恢复购买";
+"paywall.terms" = "用户协议";
+"paywall.privacy" = "隐私政策";
+"paywall.rates" = "扣分标准：去水印/增强/抠图 2 积分/秒 · 自动字幕 1 积分/秒 · 图片消除 2 积分/张";
+
+/* Settings & History */
+"settings.title" = "设置";
+"settings.account.section" = "账号与跨端同步";
+"settings.account.linked" = "已绑定 Apple ID";
+"settings.account.hint" = "绑定 Apple ID 后，积分余额将在换机及未来网页版之间自动同步。";
+"settings.export.section" = "画质与速度优化";
+"settings.export.res" = "云端输出清晰度";
+"settings.export.fps" = "60fps 自动抽帧至 30fps（更快更省积分）";
+"settings.privacy.section" = "本地缓存与合规";
+"settings.storage.used" = "本地成片与日志占用";
+"settings.delete_account" = "注销云端账号并清除数据";
+"settings.delete_confirm" = "确认永久注销云端账号？积分余额与云端记录将被清除且不可恢复。";
+"settings.delete_confirm_btn" = "确认永久注销";
+"history.title" = "历史与存储";
+"history.empty.title" = "暂无已处理的视频";
+"history.empty.desc" = "处理完成后的成片会保存在这里，可随时回看、存相册或分享。";
+"history.total_used" = "本地总占用";
+"history.clear_all" = "清空全部";
+"history.clear_confirm" = "确认清空全部成片与诊断日志？";
+"history.clear_confirm_btn" = "全部删除";
+"toast.saved_photos" = "已保存到系统相册";
+"toast.apple_linked" = "已绑定 Apple ID，积分跨端同步";
+"toast.restored" = "已同步购买记录";
+"toast.account_deleted" = "云端账号已永久注销";
+"toast.credits_added" = "充值成功，积分已到账！";

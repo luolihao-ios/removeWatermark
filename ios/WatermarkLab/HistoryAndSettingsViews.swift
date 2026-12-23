@@ -10,10 +10,10 @@ struct SettingsSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("账号与跨端同步（iOS + 网页版共用积分）") {
+                Section(L10n.tr("settings.account.section")) {
                     if model.wallet?.appleLinked == true {
                         HStack {
-                            Label("已绑定 Apple ID", systemImage: "checkmark.seal.fill")
+                            Label(L10n.tr("settings.account.linked"), systemImage: "checkmark.seal.fill")
                                 .foregroundStyle(.teal)
                             Spacer()
                             Text(model.wallet?.email ?? model.wallet?.userId ?? "")
@@ -28,12 +28,12 @@ struct SettingsSheet: View {
                             model.handleAppleSignInCompletion(result)
                         }
                         .frame(height: 44)
-                        Text("绑定 Apple ID 后，当前设备剩余点数将无缝同步至你的统一账号，换机或登录网页版可直接共享使用。")
+                        Text(L10n.tr("settings.account.hint"))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
 
-                    Button("恢复已购订阅") {
+                    Button(L10n.tr("paywall.restore")) {
                         Task { await model.restorePurchases() }
                     }
                 }
@@ -79,42 +79,42 @@ struct SettingsSheet: View {
                         .foregroundStyle(.secondary)
                 }
 
-                Section("本地缓存与隐私合规") {
+                Section(L10n.tr("settings.privacy.section")) {
                     HStack {
-                        Text("本地结果与日志占用")
+                        Text(L10n.tr("settings.storage.used"))
                         Spacer()
                         Text(ByteCountFormatter.string(fromByteCount: model.storageBytes, countStyle: .file))
                             .foregroundStyle(.secondary)
                     }
 
                     if let privacyURL = URL(string: model.privacyPolicyURLString) {
-                        Link("隐私政策", destination: privacyURL)
+                        Link(L10n.tr("paywall.privacy"), destination: privacyURL)
                     }
                     if let termsURL = URL(string: model.termsOfServiceURLString) {
-                        Link("用户协议（EULA）", destination: termsURL)
+                        Link(L10n.tr("paywall.terms"), destination: termsURL)
                     }
 
-                    Button("注销云端账号并清除数据", role: .destructive) {
+                    Button(L10n.tr("settings.delete_account"), role: .destructive) {
                         confirmDeleteAccount = true
                     }
                 }
             }
-            .navigationTitle("设置")
+            .navigationTitle(L10n.tr("settings.title"))
             .inlineNavigationTitleIfSupported()
             .toolbar {
                 ToolbarItem(placement: .platformTrailing) {
-                    Button("完成") { dismiss() }
+                    Button(L10n.tr("common.done")) { dismiss() }
                 }
             }
             .confirmationDialog(
-                "确认永久注销云端账号？账号关联的积分余额与云端任务记录将被清除且不可恢复。",
+                L10n.tr("settings.delete_confirm"),
                 isPresented: $confirmDeleteAccount,
                 titleVisibility: .visible
             ) {
-                Button("确认永久注销", role: .destructive) {
+                Button(L10n.tr("settings.delete_confirm_btn"), role: .destructive) {
                     Task { await model.deleteCloudAccount() }
                 }
-                Button("取消", role: .cancel) {}
+                Button(L10n.tr("common.cancel"), role: .cancel) {}
             }
         }
         #if os(macOS)
@@ -134,15 +134,15 @@ struct HistorySheet: View {
             Group {
                 if model.history.isEmpty {
                     ContentUnavailableView(
-                        "暂无已处理的视频",
+                        L10n.tr("history.empty.title"),
                         systemImage: "film.stack",
-                        description: Text("消除完成后的成片会保存在本地“处理结果”文件夹中，可随时回看、存相册或清理。")
+                        description: Text(L10n.tr("history.empty.desc"))
                     )
                 } else {
                     List {
                         Section {
                             HStack {
-                                Label("本地总占用", systemImage: "internaldrive")
+                                Label(L10n.tr("history.total_used"), systemImage: "internaldrive")
                                 Spacer()
                                 Text(ByteCountFormatter.string(fromByteCount: model.storageBytes, countStyle: .file))
                                     .monospacedDigit()
@@ -210,28 +210,28 @@ struct HistorySheet: View {
                     }
                 }
             }
-            .navigationTitle("历史与存储")
+            .navigationTitle(L10n.tr("history.title"))
             .inlineNavigationTitleIfSupported()
             .toolbar {
                 ToolbarItem(placement: .platformLeading) {
                     if !model.history.isEmpty || model.storageBytes > 0 {
-                        Button("清空全部", role: .destructive) {
+                        Button(L10n.tr("history.clear_all"), role: .destructive) {
                             confirmClearAll = true
                         }
                     }
                 }
                 ToolbarItem(placement: .platformTrailing) {
-                    Button("完成") { dismiss() }
+                    Button(L10n.tr("common.done")) { dismiss() }
                 }
             }
             .onAppear {
                 Task { await model.refreshHistory() }
             }
-            .confirmationDialog("确认清空全部结果与诊断日志？", isPresented: $confirmClearAll, titleVisibility: .visible) {
-                Button("全部删除", role: .destructive) {
+            .confirmationDialog(L10n.tr("history.clear_confirm"), isPresented: $confirmClearAll, titleVisibility: .visible) {
+                Button(L10n.tr("history.clear_confirm_btn"), role: .destructive) {
                     model.clearAllHistory()
                 }
-                Button("取消", role: .cancel) {}
+                Button(L10n.tr("common.cancel"), role: .cancel) {}
             }
             .sheet(item: $previewItem) { item in
                 NavigationStack {
@@ -325,11 +325,11 @@ struct TimelineScrubberView: View {
             .disabled(model.isProcessing)
 
             HStack {
-                Text("\(model.position, specifier: "%.1f") / \(model.duration, specifier: "%.1f") 秒")
+                Text("\(model.position, specifier: "%.1f") / \(model.duration, specifier: "%.1f")s")
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text(model.isExceedingLimit ? "超 30 秒 · 自动剪断取前 30 秒成片" : "整段视频处理")
+                Text(model.isExceedingLimit ? L10n.tr("video.scrubber.trimmed") : L10n.tr("video.scrubber.full"))
                     .font(.caption2.weight(.medium))
                     .foregroundStyle(model.isExceedingLimit ? Color.orange : Color.teal)
             }

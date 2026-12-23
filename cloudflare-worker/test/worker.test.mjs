@@ -208,17 +208,19 @@ test('5 launch tools catalog, sync erase_image, 2-stage auto_subtitle, JWS rejec
     ['erase_watermark', 'enhance_video', 'auto_subtitle', 'portrait_matte', 'erase_image'],
   );
 
-  // Auth
+  // Auth (new user receives 60 trial credits = 30s watermark removal)
   const authData = await (
     await handleRequest(
       new Request('https://api.example/v1/auth/anonymous', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ device_id: 'iphone-v3-test' }),
+        body: JSON.stringify({ device_id: 'iphone-v4-test' }),
       }),
       env,
     )
   ).json();
+  assert.equal(authData.wallet.credits_balance, 60);
+  assert.equal(authData.products.length, 3);
   const authHeader = { Authorization: `Bearer ${authData.access_token}`, 'Content-Type': 'application/json' };
 
   const mockFetch = async (url, init) => {

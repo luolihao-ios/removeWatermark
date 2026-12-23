@@ -545,9 +545,10 @@ export async function handleRequest(
       const dailyLimit = await getDailyJobLimit(env.DB, env);
       return jsonResponse({
         status: 'ok',
-        version: '0.3.1',
+        version: '0.4.0',
         mock_mode: false,
         unlimited_beta_mode: unlimitedBeta,
+        trial_credits: TRIAL_CREDITS,
         vision_provider: 'VolcengineMediaKitV5',
         llm_provider: env.ARK_LLM_MODEL || 'doubao-seed-2-1-turbo-260628',
         tools_count: TOOL_CATALOG.length,

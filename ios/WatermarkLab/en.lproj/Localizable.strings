@@ -1,0 +1,169 @@
+/* App & Home */
+"app.title" = "CleanFrame Studio";
+"home.banner.title" = "AI Video & Photo Studio";
+"home.banner.trial_left" = "%d credits left · Free 30s trial included";
+"home.banner.balance_apple" = "%d credits · Synced with Apple ID";
+"home.banner.topup" = "Top Up";
+"home.choose_tool" = "Choose an AI Tool";
+"home.recent" = "Recent Exports";
+"home.all_history" = "View All";
+"home.pending_title" = "Cloud task in progress — tap to view";
+"common.ok" = "OK";
+"common.done" = "Done";
+"common.cancel" = "Cancel";
+"common.close" = "Close";
+"common.notice" = "Notice";
+"common.delete" = "Delete";
+"common.share" = "Share";
+"common.save_photos" = "Save to Photos";
+"common.saved_photos" = "Saved";
+"common.credits_unit" = "%d credits";
+"common.history" = "History";
+"common.settings" = "Settings";
+"common.wallet" = "Credits";
+
+/* Tools */
+"tool.erase_watermark.title" = "Remove Watermark";
+"tool.erase_watermark.sub" = "Erase subtitles, scrolling text & logos";
+"tool.erase_watermark.badge" = "Popular";
+"tool.erase_watermark.price" = "2 cr/sec";
+"tool.erase_watermark.cta" = "Remove Watermark";
+
+"tool.enhance_video.title" = "HD Enhance";
+"tool.enhance_video.sub" = "Upscale, denoise & sharpen blurry clips";
+"tool.enhance_video.badge" = "HD Fix";
+"tool.enhance_video.price" = "2 cr/sec";
+"tool.enhance_video.cta" = "Enhance Video";
+
+"tool.auto_subtitle.title" = "Auto Subtitles";
+"tool.auto_subtitle.sub" = "AI speech recognition & clean captions";
+"tool.auto_subtitle.badge" = "Captions";
+"tool.auto_subtitle.price" = "1 cr/sec";
+"tool.auto_subtitle.cta" = "Generate Subtitles";
+
+"tool.portrait_matte.title" = "Portrait Cutout";
+"tool.portrait_matte.sub" = "AI background swap without green screen";
+"tool.portrait_matte.badge" = "Matte";
+"tool.portrait_matte.price" = "2 cr/sec";
+"tool.portrait_matte.cta" = "Cut Out Portrait";
+
+"tool.erase_image.title" = "Photo Eraser";
+"tool.erase_image.sub" = "Remove logos, text, icons & objects";
+"tool.erase_image.badge" = "Instant";
+"tool.erase_image.price" = "2 cr/img";
+"tool.erase_image.cta" = "Erase Photo";
+
+/* Options */
+"opt.enhance.title" = "Enhancement Style";
+"opt.enhance.hd" = "Sharp HD (Recommended)";
+"opt.enhance.natural" = "Natural";
+"opt.matte.title" = "Replacement Background";
+"opt.matte.green" = "Green Screen";
+"opt.matte.white" = "Pure White";
+"opt.matte.black" = "Pure Black";
+"opt.sub.title" = "Caption Position";
+"opt.sub.bottom" = "Bottom Center";
+"opt.sub.lower" = "Lower Third";
+"opt.sub.center" = "Center";
+"opt.sub.top" = "Top Center";
+"opt.img.title" = "Erase Mode";
+"opt.img.area" = "Brush / Box";
+"opt.img.icon" = "All Icons & Logos";
+"opt.img.text" = "All Text & Marks";
+
+/* Video Workspace */
+"video.pick_album" = "Choose Video from Photos";
+"video.pick_files" = "Import Video from Files";
+"video.loading" = "Loading video…";
+"video.tips.title" = "Fast Cloud Processing · Any Length Import";
+"video.tips.body" = "• Videos up to 30s are processed in full; longer videos are automatically trimmed to the first 30s.\n• Photos picker shows videos only. Delete and re-upload anytime.\n• Preview finished results inline before saving. Failed tasks are 100% auto-refunded.";
+"video.trim_notice" = "Video exceeds 30s — the first 30s will be processed into a clean 30s output.";
+"video.tap_hint_empty" = "Optional: tap a fixed corner watermark, or leave untagged for full-frame detection.";
+"video.tap_hint_locked" = "Target area pinned (tap Clear for full-frame detection).";
+"video.clear_pin" = "Clear Pin";
+"video.reselect" = "Replace Video";
+"video.delete_reupload" = "Delete & Re-upload";
+"video.result.header" = "Result · Play Inline (%.1fs)";
+"video.result.compare" = "Compare";
+"video.processing.title" = "AI Processing";
+"video.processing.bg_hint" = " (Safe to switch apps — auto-resumes on return)";
+"video.step.1" = "Prep";
+"video.step.2" = "Upload";
+"video.step.3" = "AI Render";
+"video.step.4" = "Download";
+"video.step.5" = "Finalize";
+"video.cta.first30" = "%@ (First 30s)";
+"video.cta.rerun" = "Process Again";
+"video.est_cost" = "Estimated cost: %d credits (Balance: %d)";
+"video.insufficient_cta" = "Not enough credits — Get Credits";
+"video.scrubber.full" = "Full video";
+"video.scrubber.trimmed" = "Auto-trim to first 30s";
+
+/* Image Workspace */
+"img.empty.title" = "AI Photo Eraser";
+"img.empty.sub" = "Drag to select logos, watermarks, text, or people (2 credits / photo, instant).";
+"img.pick_album" = "Choose Photo from Library";
+"img.pick_files" = "Import Photo from Files";
+"img.loading" = "Loading photo…";
+"img.tag.original" = "Original";
+"img.tag.erased" = "Erased";
+"img.compare.show_orig" = "View Original";
+"img.compare.show_res" = "View Result";
+"img.refine_next" = "Erase Another Area";
+"img.drag_hint" = "Drag on the photo to box any watermark, logo, or object.";
+"img.reselect" = "Replace Photo";
+"img.running" = "AI erasing photo (3–5 sec)…";
+"img.cta.start" = "Erase Photo (2 Credits)";
+"img.cta.rerun" = "Erase Again (2 Credits)";
+"img.status.ready" = "Drag to select an area or choose a full-image mode.";
+"img.status.done" = "Done! 2 credits used.";
+
+/* Paywall */
+"paywall.title" = "Get AI Credits";
+"paywall.subtitle" = "Remove watermarks, subtitles, upscale HD, cut out portraits & erase photos.";
+"paywall.free_badge" = "FREE TRIAL INCLUDED";
+"paywall.free_title" = "60 Free Credits for New Users";
+"paywall.free_desc" = "Covers up to 30s of watermark removal, HD enhance or cutout — no export watermark.";
+"paywall.free_remaining" = "Your Balance: %d credits";
+"paywall.pack.starter.title" = "Starter";
+"paywall.pack.starter.sub" = "100 credits · Up to 50s video";
+"paywall.pack.standard.title" = "Standard";
+"paywall.pack.standard.sub" = "300 credits · Up to 150s video";
+"paywall.pack.pro.title" = "Pro";
+"paywall.pack.pro.sub" = "800 credits · Up to 400s video";
+"paywall.badge.popular" = "MOST POPULAR";
+"paywall.badge.best" = "BEST VALUE";
+"paywall.save_hint" = "Save %d%% per credit vs Starter";
+"paywall.cta" = "Continue with %@ · %@";
+"paywall.start_free" = "Continue Free Trial (%d credits left)";
+"paywall.reassurance" = "One-time purchase · Credits never expire · 100% auto-refund on failure";
+"paywall.restore" = "Restore Purchases";
+"paywall.terms" = "Terms";
+"paywall.privacy" = "Privacy";
+"paywall.rates" = "Rates: Watermark / Enhance / Cutout = 2 cr/s · Auto Subtitles = 1 cr/s · Photo = 2 cr/img";
+
+/* Settings & History */
+"settings.title" = "Settings";
+"settings.account.section" = "Account & Cross-Device Sync";
+"settings.account.linked" = "Apple ID Linked";
+"settings.account.hint" = "Link your Apple ID to sync credits across iPhone and the upcoming Web Studio.";
+"settings.export.section" = "Quality & Speed";
+"settings.export.res" = "Output Resolution";
+"settings.export.fps" = "Cap 60fps to 30fps (faster & saves credits)";
+"settings.privacy.section" = "Storage & Legal";
+"settings.storage.used" = "Local Cache & Exports";
+"settings.delete_account" = "Delete Cloud Account & Data";
+"settings.delete_confirm" = "Permanently delete your cloud account, remaining credits, and task history?";
+"settings.delete_confirm_btn" = "Delete Permanently";
+"history.title" = "History & Storage";
+"history.empty.title" = "No Exports Yet";
+"history.empty.desc" = "Processed videos appear here so you can replay, save to Photos, or share anytime.";
+"history.total_used" = "Total Local Storage";
+"history.clear_all" = "Clear All";
+"history.clear_confirm" = "Delete all exported videos and diagnostic logs?";
+"history.clear_confirm_btn" = "Delete All";
+"toast.saved_photos" = "Saved to Photos";
+"toast.apple_linked" = "Apple ID linked — credits synced";
+"toast.restored" = "Purchases synced";
+"toast.account_deleted" = "Cloud account deleted";
+"toast.credits_added" = "Credits added to your balance!";

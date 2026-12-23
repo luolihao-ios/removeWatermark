@@ -20,41 +20,41 @@ enum AIToolID: String, CaseIterable, Identifiable, Codable, Sendable {
 
     var title: String {
         switch self {
-        case .eraseWatermark: return "去字幕水印"
-        case .enhanceVideo: return "画质增强"
-        case .autoSubtitle: return "AI 自动字幕"
-        case .portraitMatte: return "人像抠图"
-        case .eraseImage: return "图片消除"
+        case .eraseWatermark: return L10n.tr("tool.erase_watermark.title")
+        case .enhanceVideo: return L10n.tr("tool.enhance_video.title")
+        case .autoSubtitle: return L10n.tr("tool.auto_subtitle.title")
+        case .portraitMatte: return L10n.tr("tool.portrait_matte.title")
+        case .eraseImage: return L10n.tr("tool.erase_image.title")
         }
     }
 
     var shortSubtitle: String {
         switch self {
-        case .eraseWatermark: return "无痕去滚动字幕与文字角标"
-        case .enhanceVideo: return "模糊视频一键超清修复"
-        case .autoSubtitle: return "语音识别并自动烧录字幕"
-        case .portraitMatte: return "免绿幕人像抠像换背景"
-        case .eraseImage: return "框选去图标、水印与路人"
+        case .eraseWatermark: return L10n.tr("tool.erase_watermark.sub")
+        case .enhanceVideo: return L10n.tr("tool.enhance_video.sub")
+        case .autoSubtitle: return L10n.tr("tool.auto_subtitle.sub")
+        case .portraitMatte: return L10n.tr("tool.portrait_matte.sub")
+        case .eraseImage: return L10n.tr("tool.erase_image.sub")
         }
     }
 
     var badge: String {
         switch self {
-        case .eraseWatermark: return "最热门"
-        case .enhanceVideo: return "超清修复"
-        case .autoSubtitle: return "口播神器"
-        case .portraitMatte: return "免绿幕"
-        case .eraseImage: return "秒出图"
+        case .eraseWatermark: return L10n.tr("tool.erase_watermark.badge")
+        case .enhanceVideo: return L10n.tr("tool.enhance_video.badge")
+        case .autoSubtitle: return L10n.tr("tool.auto_subtitle.badge")
+        case .portraitMatte: return L10n.tr("tool.portrait_matte.badge")
+        case .eraseImage: return L10n.tr("tool.erase_image.badge")
         }
     }
 
     var priceHint: String {
         switch self {
-        case .eraseWatermark: return "2 点/秒"
-        case .enhanceVideo: return "2 点/秒"
-        case .autoSubtitle: return "1 点/秒"
-        case .portraitMatte: return "2 点/秒"
-        case .eraseImage: return "2 点/张"
+        case .eraseWatermark: return L10n.tr("tool.erase_watermark.price")
+        case .enhanceVideo: return L10n.tr("tool.enhance_video.price")
+        case .autoSubtitle: return L10n.tr("tool.auto_subtitle.price")
+        case .portraitMatte: return L10n.tr("tool.portrait_matte.price")
+        case .eraseImage: return L10n.tr("tool.erase_image.price")
         }
     }
 
@@ -100,11 +100,11 @@ enum AIToolID: String, CaseIterable, Identifiable, Codable, Sendable {
 
     var actionButtonTitle: String {
         switch self {
-        case .eraseWatermark: return "开始 AI 无痕去水印"
-        case .enhanceVideo: return "开始 AI 画质超清增强"
-        case .autoSubtitle: return "开始 AI 识别并加字幕"
-        case .portraitMatte: return "开始 AI 人像一键抠图"
-        case .eraseImage: return "开始 AI 图片无痕消除"
+        case .eraseWatermark: return L10n.tr("tool.erase_watermark.cta")
+        case .enhanceVideo: return L10n.tr("tool.enhance_video.cta")
+        case .autoSubtitle: return L10n.tr("tool.auto_subtitle.cta")
+        case .portraitMatte: return L10n.tr("tool.portrait_matte.cta")
+        case .eraseImage: return L10n.tr("tool.erase_image.cta")
         }
     }
 }
@@ -116,8 +116,8 @@ enum EnhanceStyle: String, CaseIterable, Identifiable, Sendable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .hd: return "清晰锐化（推荐）"
-        case .natural: return "自然质感"
+        case .hd: return L10n.tr("opt.enhance.hd")
+        case .natural: return L10n.tr("opt.enhance.natural")
         }
     }
 }
@@ -130,9 +130,9 @@ enum PortraitMatteBackground: String, CaseIterable, Identifiable, Sendable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .green: return "绿幕（方便二次剪辑）"
-        case .white: return "纯净白底"
-        case .black: return "暗夜黑底"
+        case .green: return L10n.tr("opt.matte.green")
+        case .white: return L10n.tr("opt.matte.white")
+        case .black: return L10n.tr("opt.matte.black")
         }
     }
 }
@@ -146,10 +146,10 @@ enum SubtitlePositionPreset: String, CaseIterable, Identifiable, Sendable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .bottomCenter: return "底部居中"
-        case .lowerThird: return "偏下三分之一"
-        case .center: return "画面正中"
-        case .topCenter: return "顶部居中"
+        case .bottomCenter: return L10n.tr("opt.sub.bottom")
+        case .lowerThird: return L10n.tr("opt.sub.lower")
+        case .center: return L10n.tr("opt.sub.center")
+        case .topCenter: return L10n.tr("opt.sub.top")
         }
     }
 }
@@ -162,9 +162,9 @@ enum ImageEraseScene: String, CaseIterable, Identifiable, Sendable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .selectedArea: return "框选任意消除"
-        case .fullScreenIcon: return "全图去图标/Logo"
-        case .fullScreenText: return "全图去文字/水印"
+        case .selectedArea: return L10n.tr("opt.img.area")
+        case .fullScreenIcon: return L10n.tr("opt.img.icon")
+        case .fullScreenText: return L10n.tr("opt.img.text")
         }
     }
 }

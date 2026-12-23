@@ -40,7 +40,7 @@ struct ImageEraserView: View {
             .padding()
         }
         .background(Color.platformGroupedBackground)
-        .navigationTitle("图片消除")
+        .navigationTitle(L10n.tr("tool.erase_image.title"))
         .inlineNavigationTitleIfSupported()
         .toolbar {
             ToolbarItemGroup(placement: .platformTrailing) {
@@ -50,20 +50,14 @@ struct ImageEraserView: View {
                     } label: {
                         Image(systemName: "photo.badge.plus")
                     }
-                    .accessibilityLabel("更换图片")
+                    .accessibilityLabel(L10n.tr("img.reselect"))
                 }
                 Button {
-                    if !VideoEditorModel.unlimitedBetaMode {
-                        model.showPaywall = true
-                    }
+                    model.showPaywall = true
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "bolt.fill")
-                        if VideoEditorModel.unlimitedBetaMode {
-                            Text("内测不限")
-                        } else {
-                            Text("\(model.wallet?.creditsBalance ?? 10)").monospacedDigit()
-                        }
+                        Text("\(model.wallet?.creditsBalance ?? VideoEditorModel.freeTrialCredits)").monospacedDigit()
                     }
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 8)
@@ -145,11 +139,9 @@ struct ImageEraserView: View {
                         .frame(width: 48, height: 48)
                         .background(Color.pink.gradient, in: Circle())
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("AI 图片无痕消除")
+                        Text(L10n.tr("img.empty.title"))
                             .font(.headline)
-                        Text(VideoEditorModel.unlimitedBetaMode
-                             ? "支持框选任意区域去除图形 Logo、水印、路人或杂物（测试版不限点数，秒出图）"
-                             : "支持框选任意区域去除图形 Logo、水印、路人或杂物（2 点/张，秒出图）")
+                        Text(L10n.tr("img.empty.sub"))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -163,7 +155,7 @@ struct ImageEraserView: View {
                 Button {
                     showImageAlbumPicker = true
                 } label: {
-                    Label("从相册选择图片", systemImage: "photo.on.rectangle")
+                    Label(L10n.tr("img.pick_album"), systemImage: "photo.on.rectangle")
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
                 }
@@ -173,7 +165,7 @@ struct ImageEraserView: View {
                 Button {
                     importingFile = true
                 } label: {
-                    Label("从“文件”导入图片", systemImage: "folder")
+                    Label(L10n.tr("img.pick_files"), systemImage: "folder")
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
                 }
@@ -182,7 +174,7 @@ struct ImageEraserView: View {
                 if isLoadingPickedImage {
                     HStack(spacing: 8) {
                         ProgressView()
-                        Text("正在读取相册图片…").font(.footnote).foregroundStyle(.secondary)
+                        Text(L10n.tr("img.loading")).font(.footnote).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -242,7 +234,7 @@ struct ImageEraserView: View {
                                 Button {
                                     clearCurrentImage()
                                 } label: {
-                                    Label("删除", systemImage: "xmark.circle.fill")
+                                    Label(L10n.tr("common.delete"), systemImage: "xmark.circle.fill")
                                         .font(.caption.weight(.semibold))
                                         .foregroundStyle(.white)
                                         .padding(.horizontal, 10)
@@ -250,7 +242,7 @@ struct ImageEraserView: View {
                                         .background(.black.opacity(0.68), in: Capsule())
                                 }
                                 .buttonStyle(.plain)
-                                .accessibilityLabel("删除当前图片")
+                                .accessibilityLabel(L10n.tr("common.delete"))
                             }
                             Spacer()
                         }
@@ -323,7 +315,7 @@ struct ImageEraserView: View {
                     Button {
                         showImageAlbumPicker = true
                     } label: {
-                        Label("重新选图", systemImage: "arrow.triangle.2.circlepath")
+                        Label(L10n.tr("img.reselect"), systemImage: "arrow.triangle.2.circlepath")
                             .font(.subheadline.weight(.medium))
                             .frame(maxWidth: .infinity)
                     }
@@ -333,7 +325,7 @@ struct ImageEraserView: View {
                     Button(role: .destructive) {
                         clearCurrentImage()
                     } label: {
-                        Label("删除重传", systemImage: "trash")
+                        Label(L10n.tr("video.delete_reupload"), systemImage: "trash")
                             .font(.subheadline.weight(.medium))
                             .frame(maxWidth: .infinity)
                     }
@@ -348,10 +340,10 @@ struct ImageEraserView: View {
 
     private var modeControlsCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("消除模式")
+            Text(L10n.tr("opt.img.title"))
                 .font(.subheadline.weight(.semibold))
 
-            Picker("消除模式", selection: $eraseScene) {
+            Picker(L10n.tr("opt.img.title"), selection: $eraseScene) {
                 ForEach(ImageEraseScene.allCases) { sc in
                     Text(sc.title).tag(sc)
                 }
@@ -372,7 +364,7 @@ struct ImageEraserView: View {
             if isRunning {
                 HStack(spacing: 10) {
                     ProgressView()
-                    Text("火山引擎 AI 正在无痕消除图片（约 3~5 秒）…")
+                    Text(L10n.tr("img.running"))
                         .font(.subheadline.weight(.medium))
                 }
                 .frame(maxWidth: .infinity)
@@ -384,9 +376,7 @@ struct ImageEraserView: View {
                 } label: {
                     HStack {
                         Image(systemName: "wand.and.stars")
-                        Text(VideoEditorModel.unlimitedBetaMode
-                             ? (resultImage == nil ? "开始 AI 图片无痕消除" : "重新按当前模式消除")
-                             : (resultImage == nil ? "开始 AI 图片无痕消除（2 点）" : "重新按当前模式消除（2 点）"))
+                        Text(resultImage == nil ? L10n.tr("img.cta.start") : L10n.tr("img.cta.rerun"))
                     }
                     .font(.headline)
                     .frame(maxWidth: .infinity)
@@ -400,7 +390,7 @@ struct ImageEraserView: View {
                         Button {
                             Task { await saveImageToPhotos(resultData) }
                         } label: {
-                            Label(savedToPhotos ? "已存相册" : "保存到相册", systemImage: savedToPhotos ? "checkmark.circle.fill" : "square.and.arrow.down")
+                            Label(savedToPhotos ? L10n.tr("common.saved_photos") : L10n.tr("common.save_photos"), systemImage: savedToPhotos ? "checkmark.circle.fill" : "square.and.arrow.down")
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.borderedProminent)
@@ -409,7 +399,7 @@ struct ImageEraserView: View {
 
                         if let shareURL = writeTempSharePNG(resultData) {
                             ShareLink(item: shareURL) {
-                                Label("分享", systemImage: "square.and.arrow.up")
+                                Label(L10n.tr("common.share"), systemImage: "square.and.arrow.up")
                                     .frame(maxWidth: .infinity)
                             }
                             .buttonStyle(.bordered)

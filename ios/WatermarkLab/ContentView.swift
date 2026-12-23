@@ -19,7 +19,7 @@ struct ContentView: View {
         NavigationStack(path: $navPath) {
             homeToolboxView
                 .background(Color.platformGroupedBackground)
-                .navigationTitle("净帧 · AI 工坊")
+                .navigationTitle(L10n.tr("app.title"))
                 .inlineNavigationTitleIfSupported()
                 .toolbar {
                     ToolbarItem(placement: .platformLeading) {
@@ -28,37 +28,31 @@ struct ContentView: View {
                         } label: {
                             Image(systemName: "clock.arrow.circlepath")
                         }
-                        .accessibilityLabel("历史与存储")
+                        .accessibilityLabel(L10n.tr("common.history"))
                     }
 
                     ToolbarItemGroup(placement: .platformTrailing) {
                         Button {
-                            if !VideoEditorModel.unlimitedBetaMode {
-                                model.showPaywall = true
-                            }
+                            model.showPaywall = true
                         } label: {
                             HStack(spacing: 4) {
                                 Image(systemName: "bolt.fill")
-                                if VideoEditorModel.unlimitedBetaMode {
-                                    Text("内测不限")
-                                } else {
-                                    Text("\(model.wallet?.creditsBalance ?? 10)")
-                                        .monospacedDigit()
-                                }
+                                Text("\(model.wallet?.creditsBalance ?? VideoEditorModel.freeTrialCredits)")
+                                    .monospacedDigit()
                             }
                             .font(.caption.weight(.semibold))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
                             .background(Color.teal.opacity(0.15), in: Capsule())
                         }
-                        .accessibilityLabel("算力点数与会员")
+                        .accessibilityLabel(L10n.tr("common.wallet"))
 
                         Button {
                             showingSettings = true
                         } label: {
                             Image(systemName: "slider.horizontal.3")
                         }
-                        .accessibilityLabel("设置")
+                        .accessibilityLabel(L10n.tr("common.settings"))
                     }
                 }
                 .navigationDestination(for: AIToolID.self) { tool in
@@ -86,8 +80,8 @@ struct ContentView: View {
         .onChange(of: scenePhase) { _, phase in
             model.handleScenePhaseChange(phase)
         }
-        .alert("提示", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
-            Button("知道了") { model.errorMessage = nil }
+        .alert(L10n.tr("common.notice"), isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
+            Button(L10n.tr("common.ok")) { model.errorMessage = nil }
         } message: {
             Text(model.errorMessage ?? "")
         }
@@ -119,7 +113,7 @@ struct ContentView: View {
                         HStack(spacing: 10) {
                             ProgressView().controlSize(.small)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("云端任务仍在处理中，点击查看进度")
+                                Text(L10n.tr("home.pending_title"))
                                     .font(.subheadline.weight(.semibold))
                                 Text(model.stageMessage)
                                     .font(.caption)
@@ -138,7 +132,7 @@ struct ContentView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("选择 AI 工具")
+                    Text(L10n.tr("home.choose_tool"))
                         .font(.headline)
 
                     LazyVGrid(columns: gridColumns, spacing: 14) {
@@ -151,10 +145,10 @@ struct ContentView: View {
                 if !model.history.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
-                            Text("最近成片")
+                            Text(L10n.tr("home.recent"))
                                 .font(.headline)
                             Spacer()
-                            Button("全部记录") {
+                            Button(L10n.tr("home.all_history")) {
                                 showingHistory = true
                             }
                             .font(.caption.weight(.semibold))
@@ -193,52 +187,30 @@ struct ContentView: View {
     }
 
     private var walletBannerCard: some View {
-        HStack(spacing: 14) {
+        let balance = model.wallet?.creditsBalance ?? VideoEditorModel.freeTrialCredits
+        return HStack(spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    Text("火山引擎 AI 视频工坊")
+                    Text(L10n.tr("home.banner.title"))
                         .font(.subheadline.weight(.semibold))
-                    if VideoEditorModel.unlimitedBetaMode {
-                        Text("内测版")
-                            .font(.caption2.bold())
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Color.teal, in: Capsule())
-                    } else if model.wallet?.isPro == true {
-                        Text("PRO")
-                            .font(.caption2.bold())
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Color.teal, in: Capsule())
-                    }
                 }
-                if VideoEditorModel.unlimitedBetaMode {
-                    Text("测试版已放开全部点数与视频时长限制 · 无水印导出")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text(model.wallet?.appleLinked == true
-                         ? "已登录 Apple ID · 跨端积分互通"
-                         : "剩余 \(model.wallet?.creditsBalance ?? 10) 点 · 失败 100% 自动退点")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                Text(model.wallet?.appleLinked == true
+                     ? L10n.fmt("home.banner.balance_apple", balance)
+                     : L10n.fmt("home.banner.trial_left", balance))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
             Spacer()
-            if !VideoEditorModel.unlimitedBetaMode {
-                Button {
-                    model.showPaywall = true
-                } label: {
-                    Text("充值点数")
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(.teal)
+            Button {
+                model.showPaywall = true
+            } label: {
+                Text(L10n.tr("home.banner.topup"))
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
             }
+            .buttonStyle(.borderedProminent)
+            .tint(.teal)
         }
         .padding(14)
         .background(.background, in: RoundedRectangle(cornerRadius: 16))
@@ -277,7 +249,7 @@ struct ContentView: View {
                 }
 
                 HStack {
-                    Text(VideoEditorModel.unlimitedBetaMode ? "测试不限点" : tool.priceHint)
+                    Text(tool.priceHint)
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.secondary)
                     Spacer()
@@ -349,17 +321,11 @@ struct VideoToolWorkspaceView: View {
                 }
 
                 Button {
-                    if !VideoEditorModel.unlimitedBetaMode {
-                        model.showPaywall = true
-                    }
+                    model.showPaywall = true
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "bolt.fill")
-                        if VideoEditorModel.unlimitedBetaMode {
-                            Text("内测不限")
-                        } else {
-                            Text("\(model.wallet?.creditsBalance ?? 10)").monospacedDigit()
-                        }
+                        Text("\(model.wallet?.creditsBalance ?? VideoEditorModel.freeTrialCredits)").monospacedDigit()
                     }
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 8)
@@ -452,7 +418,7 @@ struct VideoToolWorkspaceView: View {
                     Button {
                         showVideoAlbumPicker = true
                     } label: {
-                        Label("从系统相册选择视频", systemImage: "photo.on.rectangle")
+                        Label(L10n.tr("video.pick_album"), systemImage: "photo.on.rectangle")
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 6)
                     }
@@ -462,7 +428,7 @@ struct VideoToolWorkspaceView: View {
                     Button {
                         importing = true
                     } label: {
-                        Label("从“文件”导入视频", systemImage: "folder")
+                        Label(L10n.tr("video.pick_files"), systemImage: "folder")
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 6)
                     }
@@ -471,17 +437,17 @@ struct VideoToolWorkspaceView: View {
                     if model.isImporting || isLoadingPickedVideo {
                         HStack(spacing: 8) {
                             ProgressView()
-                            Text("正在读取并解析视频…").font(.footnote).foregroundStyle(.secondary)
+                            Text(L10n.tr("video.loading")).font(.footnote).foregroundStyle(.secondary)
                         }
                     }
                 }
                 .disabled(model.isImporting || isLoadingPickedVideo)
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Label("端云协同 · 不限上传视频长度", systemImage: "bolt.shield")
+                    Label(L10n.tr("video.tips.title"), systemImage: "bolt.shield")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(tool.accentColor)
-                    Text("• 任意时长视频均可直接导入：30 秒以内整段处理；超过 30 秒自动剪断截取前 30 秒处理并生成 30 秒成片；\n• 相册仅显示视频，导入后随时可删除重传；\n• 处理完成后直接在页面内播放预览，满意再保存到相册。")
+                    Text(L10n.tr("video.tips.body"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -545,7 +511,7 @@ struct VideoToolWorkspaceView: View {
                             Button {
                                 model.clearCurrentVideo()
                             } label: {
-                                Label("删除", systemImage: "xmark.circle.fill")
+                                Label(L10n.tr("common.delete"), systemImage: "xmark.circle.fill")
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 10)
@@ -553,7 +519,7 @@ struct VideoToolWorkspaceView: View {
                                     .background(.black.opacity(0.68), in: Capsule())
                             }
                             .buttonStyle(.plain)
-                            .accessibilityLabel("删除当前视频")
+                            .accessibilityLabel(L10n.tr("common.delete"))
                         }
                         Spacer()
                     }
@@ -569,7 +535,7 @@ struct VideoToolWorkspaceView: View {
                 HStack(alignment: .top, spacing: 6) {
                     Image(systemName: "scissors")
                         .foregroundStyle(.orange)
-                    Text("当前视频超过 30 秒，已自动为您截取前 30 秒处理，最终生成 30 秒成片。")
+                    Text(L10n.tr("video.trim_notice"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
@@ -580,12 +546,12 @@ struct VideoToolWorkspaceView: View {
 
             if tool == .eraseWatermark {
                 HStack {
-                    Text(model.tapPoint == nil ? "可选：轻点画面指定固定水印位置；滚动水印/全屏字幕无需点选" : "已锁定局部区域（点击右侧清除可恢复全画面识别）")
+                    Text(model.tapPoint == nil ? L10n.tr("video.tap_hint_empty") : L10n.tr("video.tap_hint_locked"))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                     Spacer()
                     if model.tapPoint != nil {
-                        Button("清除标记") { model.tapPoint = nil }
+                        Button(L10n.tr("video.clear_pin")) { model.tapPoint = nil }
                             .font(.caption2.weight(.semibold))
                     }
                 }
@@ -596,7 +562,7 @@ struct VideoToolWorkspaceView: View {
                     Button {
                         showVideoAlbumPicker = true
                     } label: {
-                        Label("重新选择视频", systemImage: "arrow.triangle.2.circlepath")
+                        Label(L10n.tr("video.reselect"), systemImage: "arrow.triangle.2.circlepath")
                             .font(.subheadline.weight(.medium))
                             .frame(maxWidth: .infinity)
                     }
@@ -607,7 +573,7 @@ struct VideoToolWorkspaceView: View {
                     Button(role: .destructive) {
                         model.clearCurrentVideo()
                     } label: {
-                        Label("删除重传", systemImage: "trash")
+                        Label(L10n.tr("video.delete_reupload"), systemImage: "trash")
                             .font(.subheadline.weight(.medium))
                             .frame(maxWidth: .infinity)
                     }
@@ -624,8 +590,8 @@ struct VideoToolWorkspaceView: View {
     private var toolOptionsCard: some View {
         if tool == .enhanceVideo {
             VStack(alignment: .leading, spacing: 8) {
-                Text("画质增强风格").font(.subheadline.weight(.semibold))
-                Picker("风格", selection: $model.enhanceStyle) {
+                Text(L10n.tr("opt.enhance.title")).font(.subheadline.weight(.semibold))
+                Picker(L10n.tr("opt.enhance.title"), selection: $model.enhanceStyle) {
                     ForEach(EnhanceStyle.allCases) { st in
                         Text(st.title).tag(st)
                     }
@@ -637,8 +603,8 @@ struct VideoToolWorkspaceView: View {
             .background(.background, in: RoundedRectangle(cornerRadius: 16))
         } else if tool == .portraitMatte {
             VStack(alignment: .leading, spacing: 8) {
-                Text("抠图替换背景色").font(.subheadline.weight(.semibold))
-                Picker("背景色", selection: $model.portraitBg) {
+                Text(L10n.tr("opt.matte.title")).font(.subheadline.weight(.semibold))
+                Picker(L10n.tr("opt.matte.title"), selection: $model.portraitBg) {
                     ForEach(PortraitMatteBackground.allCases) { bg in
                         Text(bg.title).tag(bg)
                     }
@@ -650,8 +616,8 @@ struct VideoToolWorkspaceView: View {
             .background(.background, in: RoundedRectangle(cornerRadius: 16))
         } else if tool == .autoSubtitle {
             VStack(alignment: .leading, spacing: 8) {
-                Text("字幕显示位置（自动保留原片人声做 ASR 语音识别）").font(.subheadline.weight(.semibold))
-                Picker("位置", selection: $model.subtitlePos) {
+                Text(L10n.tr("opt.sub.title")).font(.subheadline.weight(.semibold))
+                Picker(L10n.tr("opt.sub.title"), selection: $model.subtitlePos) {
                     ForEach(SubtitlePositionPreset.allCases) { pos in
                         Text(pos.title).tag(pos)
                     }
@@ -676,11 +642,11 @@ struct VideoToolWorkspaceView: View {
     private func resultPreviewCard(_ res: VideoResult) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Label("处理结果 · 直接播放（\(String(format: "%.1f", res.totalDuration))s）", systemImage: "checkmark.circle.fill")
+                Label(L10n.fmt("video.result.header", res.totalDuration), systemImage: "checkmark.circle.fill")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(tool.accentColor)
                 Spacer()
-                Button("前后对比") {
+                Button(L10n.tr("video.result.compare")) {
                     resultPlayer?.pause()
                     comparing = true
                 }
@@ -700,7 +666,7 @@ struct VideoToolWorkspaceView: View {
                     model.saveResultToPhotos()
                 } label: {
                     Label(
-                        model.savedToPhotos ? "已存相册" : "保存到相册",
+                        model.savedToPhotos ? L10n.tr("common.saved_photos") : L10n.tr("common.save_photos"),
                         systemImage: model.savedToPhotos ? "checkmark.circle.fill" : "square.and.arrow.down"
                     )
                     .frame(maxWidth: .infinity)
@@ -710,7 +676,7 @@ struct VideoToolWorkspaceView: View {
                 .disabled(model.isSavingToPhotos)
 
                 ShareLink(item: res.url) {
-                    Label("分享", systemImage: "square.and.arrow.up")
+                    Label(L10n.tr("common.share"), systemImage: "square.and.arrow.up")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
@@ -743,7 +709,7 @@ struct VideoToolWorkspaceView: View {
                     HStack {
                         HStack(spacing: 6) {
                             ProgressView().controlSize(.small)
-                            Text("AI 正在处理中")
+                            Text(L10n.tr("video.processing.title"))
                                 .font(.subheadline.weight(.semibold))
                         }
                         Spacer()
@@ -757,7 +723,13 @@ struct VideoToolWorkspaceView: View {
                         .animation(.linear(duration: 0.4), value: model.progressFraction)
 
                     HStack(spacing: 4) {
-                        let steps: [(Int, String)] = [(1, "准备"), (2, "上传"), (3, "AI渲染"), (4, "下载"), (5, "合成")]
+                        let steps: [(Int, String)] = [
+                            (1, L10n.tr("video.step.1")),
+                            (2, L10n.tr("video.step.2")),
+                            (3, L10n.tr("video.step.3")),
+                            (4, L10n.tr("video.step.4")),
+                            (5, L10n.tr("video.step.5")),
+                        ]
                         ForEach(steps, id: \.0) { idx, title in
                             HStack(spacing: 3) {
                                 Image(systemName: currentStepIndex > idx ? "checkmark.circle.fill" : (currentStepIndex == idx ? "circle.inset.filled" : "circle"))
@@ -771,33 +743,55 @@ struct VideoToolWorkspaceView: View {
                     }
 
                     HStack(alignment: .top) {
-                        Text(model.stageMessage + (currentStepIndex == 3 ? "（云端渲染需数十秒，切后台不丢单）" : ""))
+                        Text(model.stageMessage + (currentStepIndex == 3 ? L10n.tr("video.processing.bg_hint") : ""))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         Spacer()
-                        Button("取消", role: .destructive) { model.cancel() }
+                        Button(L10n.tr("common.cancel"), role: .destructive) { model.cancel() }
                             .font(.caption.weight(.semibold))
                     }
                 }
                 .padding()
                 .background(.background, in: RoundedRectangle(cornerRadius: 16))
             } else {
+                if let q = model.quote, !model.demoMode {
+                    let balance = model.wallet?.creditsBalance ?? VideoEditorModel.freeTrialCredits
+                    HStack {
+                        Image(systemName: "bolt.fill")
+                            .foregroundStyle(q.sufficientCredits ? tool.accentColor : Color.orange)
+                        Text(L10n.fmt("video.est_cost", q.totalCredits, balance))
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(q.sufficientCredits ? Color.secondary : Color.orange)
+                        Spacer()
+                        if !q.sufficientCredits {
+                            Button(L10n.tr("home.banner.topup")) {
+                                model.showPaywall = true
+                            }
+                            .font(.caption.weight(.bold))
+                        }
+                    }
+                    .padding(.horizontal, 4)
+                }
+
                 Button {
                     resultPlayer?.pause()
                     model.executeRemoval()
                 } label: {
+                    let insufficient = !(model.quote?.sufficientCredits ?? true) && !model.demoMode
                     HStack {
-                        Image(systemName: tool.iconName)
-                        Text(model.result == nil
-                             ? (model.isExceedingLimit ? "\(tool.actionButtonTitle)（前 30 秒）" : tool.actionButtonTitle)
-                             : "重新处理")
+                        Image(systemName: insufficient ? "bolt.fill" : tool.iconName)
+                        Text(insufficient
+                             ? L10n.tr("video.insufficient_cta")
+                             : (model.result == nil
+                                ? (model.isExceedingLimit ? L10n.fmt("video.cta.first30", tool.actionButtonTitle) : tool.actionButtonTitle)
+                                : L10n.tr("video.cta.rerun")))
                     }
                     .font(.headline)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(tool.accentColor)
+                .tint((!(model.quote?.sufficientCredits ?? true) && !model.demoMode) ? Color.orange : tool.accentColor)
                 .disabled(!model.canExecute)
             }
         }
