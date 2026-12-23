@@ -1,7 +1,7 @@
 /* App & Home */
 "app.title" = "净帧 · AI 工坊";
 "home.banner.title" = "AI 视频与图片工坊";
-"home.banner.trial_left" = "剩余 %d 积分 · 含 30 秒免费体验";
+"home.banner.trial_left" = "剩余 %d 积分 · 含 10 秒免费体验";
 "home.banner.balance_apple" = "剩余 %d 积分 · 已同步 Apple ID";
 "home.banner.topup" = "购买积分";
 "home.choose_tool" = "选择 AI 工具";
@@ -96,6 +96,7 @@
 "video.cta.rerun" = "重新处理";
 "video.est_cost" = "本次预计消耗 %d 积分（当前余额 %d）";
 "video.insufficient_cta" = "积分不足 · 立即充值";
+"video.try_affordable" = "用现有余额先体验前 %d 秒";
 "video.scrubber.full" = "整段视频处理";
 "video.scrubber.trimmed" = "超 30 秒 · 自动剪断取前 30 秒";
 
@@ -122,8 +123,8 @@
 "paywall.title" = "获取 AI 算力积分";
 "paywall.subtitle" = "一键去除视频字幕与水印、超清画质增强、人像抠图与图片消除。";
 "paywall.free_badge" = "新用户免费体验";
-"paywall.free_title" = "免费赠送 60 积分（30 秒完整体验）";
-"paywall.free_desc" = "所有工具通用，相当于免费体验 30 秒去水印/增强/抠图，导出无水印。";
+"paywall.free_title" = "免费赠送 20 积分（10 秒免费体验）";
+"paywall.free_desc" = "全功能通用，相当于免费体验 10 秒去水印/增强/抠图（或 20 秒自动字幕 / 10 张去图），导出无水印。";
 "paywall.free_remaining" = "当前可用余额：%d 积分";
 "paywall.pack.starter.title" = "入门包";
 "paywall.pack.starter.sub" = "100 积分 · 约 50 秒视频去水印";

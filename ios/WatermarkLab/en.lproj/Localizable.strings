@@ -1,7 +1,7 @@
 /* App & Home */
 "app.title" = "CleanFrame Studio";
 "home.banner.title" = "AI Video & Photo Studio";
-"home.banner.trial_left" = "%d credits left · Free 30s trial included";
+"home.banner.trial_left" = "%d credits left · Free 10s trial included";
 "home.banner.balance_apple" = "%d credits · Synced with Apple ID";
 "home.banner.topup" = "Top Up";
 "home.choose_tool" = "Choose an AI Tool";
@@ -96,6 +96,7 @@
 "video.cta.rerun" = "Process Again";
 "video.est_cost" = "Estimated cost: %d credits (Balance: %d)";
 "video.insufficient_cta" = "Not enough credits — Get Credits";
+"video.try_affordable" = "Or Try First %ds with Your Balance";
 "video.scrubber.full" = "Full video";
 "video.scrubber.trimmed" = "Auto-trim to first 30s";
 
@@ -122,8 +123,8 @@
 "paywall.title" = "Get AI Credits";
 "paywall.subtitle" = "Remove watermarks, subtitles, upscale HD, cut out portraits & erase photos.";
 "paywall.free_badge" = "FREE TRIAL INCLUDED";
-"paywall.free_title" = "60 Free Credits for New Users";
-"paywall.free_desc" = "Covers up to 30s of watermark removal, HD enhance or cutout — no export watermark.";
+"paywall.free_title" = "20 Free Credits for New Users";
+"paywall.free_desc" = "Covers up to 10s of watermark removal, HD enhance or cutout — no export watermark.";
 "paywall.free_remaining" = "Your Balance: %d credits";
 "paywall.pack.starter.title" = "Starter";
 "paywall.pack.starter.sub" = "100 credits · Up to 50s video";

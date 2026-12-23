@@ -1,7 +1,7 @@
 /* App & Home */
 "app.title" = "淨幀 · AI 工坊";
 "home.banner.title" = "AI 影片與圖片工坊";
-"home.banner.trial_left" = "剩餘 %d 積分 · 含 30 秒免費體驗";
+"home.banner.trial_left" = "剩餘 %d 積分 · 含 10 秒免費體驗";
 "home.banner.balance_apple" = "剩餘 %d 積分 · 已同步 Apple ID";
 "home.banner.topup" = "購買積分";
 "home.choose_tool" = "選擇 AI 工具";
@@ -96,6 +96,7 @@
 "video.cta.rerun" = "重新處理";
 "video.est_cost" = "本次預計消耗 %d 積分（目前餘額 %d）";
 "video.insufficient_cta" = "積分不足 · 立即購買";
+"video.try_affordable" = "用現有餘額先體驗前 %d 秒";
 "video.scrubber.full" = "整段影片處理";
 "video.scrubber.trimmed" = "超 30 秒 · 自動剪斷取前 30 秒";
 
@@ -122,8 +123,8 @@
 "paywall.title" = "取得 AI 算力積分";
 "paywall.subtitle" = "一鍵去除影片字幕與浮水印、超清畫質增強、人像去背與圖片消除。";
 "paywall.free_badge" = "新用戶免費體驗";
-"paywall.free_title" = "免費贈送 60 積分（30 秒完整體驗）";
-"paywall.free_desc" = "所有工具通用，相當於免費體驗 30 秒去浮水印／增強／去背，匯出無浮水印。";
+"paywall.free_title" = "免費贈送 20 積分（10 秒免費體驗）";
+"paywall.free_desc" = "全功能通用，相當於免費體驗 10 秒去浮水印／增強／去背（或 20 秒自動字幕／10 張去圖），匯出無浮水印。";
 "paywall.free_remaining" = "目前可用餘額：%d 積分";
 "paywall.pack.starter.title" = "入門包";
 "paywall.pack.starter.sub" = "100 積分 · 約 50 秒影片去浮水印";

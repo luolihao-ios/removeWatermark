@@ -793,6 +793,25 @@ struct VideoToolWorkspaceView: View {
                 .buttonStyle(.borderedProminent)
                 .tint((!(model.quote?.sufficientCredits ?? true) && !model.demoMode) ? Color.orange : tool.accentColor)
                 .disabled(!model.canExecute)
+
+                let previewSec = model.affordablePreviewSeconds
+                if previewSec >= 2 {
+                    Button {
+                        resultPlayer?.pause()
+                        model.executeRemoval(overrideMaxSeconds: Double(previewSec))
+                    } label: {
+                        Label(
+                            L10n.fmt("video.try_affordable", previewSec),
+                            systemImage: "play.circle.fill"
+                        )
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(tool.accentColor)
+                    .disabled(!model.canExecute)
+                }
             }
         }
     }

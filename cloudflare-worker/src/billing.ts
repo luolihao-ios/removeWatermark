@@ -2,8 +2,8 @@ import { resolveTool, ToolId } from './tools.js';
 
 export const MAX_CLIP_SECONDS = 30.0;
 export const CREDITS_PER_SECOND = 2;
-// Global free trial pool = 30 seconds of watermark removal (30s × 2 credits/s = 60 credits)
-export const TRIAL_CREDITS = 60;
+// Global free trial pool = 10 seconds of watermark removal (10s × 2 credits/s = 20 credits)
+export const TRIAL_CREDITS = 20;
 
 export interface IAPProductCatalogItem {
   product_id: string;

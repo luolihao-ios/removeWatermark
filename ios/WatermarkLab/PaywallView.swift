@@ -39,7 +39,7 @@ struct PaywallView: View {
     }
 
     private var currentBalance: Int {
-        model.wallet?.creditsBalance ?? 60
+        model.wallet?.creditsBalance ?? VideoEditorModel.freeTrialCredits
     }
 
     var body: some View {

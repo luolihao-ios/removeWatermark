@@ -96,7 +96,7 @@ final class VideoEditorModel: ObservableObject {
 
     static let unlimitedBetaMode = false
     static let maxVideoDurationSeconds: Double = 30.0
-    static let freeTrialCredits: Int = 60
+    static let freeTrialCredits: Int = 20
 
     static let defaultCatalog: [IAPProductCatalogItem] = [
         IAPProductCatalogItem(productId: "com.luolihao.watermarklab.credits.100", title: "Starter Pack", kind: "consumable", priceUsd: 2.99, credits: 100, periodLabel: "Up to 50s video erase · Never expires"),
@@ -506,9 +506,22 @@ final class VideoEditorModel: ObservableObject {
 
     // MARK: - 端云协同执行（支持 4 个视频工具 + 切后台断点续传）
 
-    func executeRemoval() {
+    /// 当余额不足处理整段（例如新客仅有 20 积分 = 10 秒免费额度，但传了一个 25 秒视频），计算当前余额最多能免费体验的秒数。
+    var affordablePreviewSeconds: Int {
+        guard !demoMode, let meta = metadata, let q = quote, !q.sufficientCredits else { return 0 }
+        let balance = wallet?.creditsBalance ?? 0
+        let rate = max(1, activeTool.creditsPerSecond)
+        let resMult: Double = (resolutionTier == .uhd4k || (max(meta.width, meta.height) > 1920 && resolutionTier == .uhd4k)) ? 2.0 : 1.0
+        let effectiveFPS = cap30FPS ? min(30.0, meta.nominalFrameRate) : meta.nominalFrameRate
+        let fpsMult: Double = effectiveFPS > 35.0 ? 1.5 : 1.0
+        let perSecCredits = max(1, Int(ceil(Double(rate) * resMult * fpsMult)))
+        let maxSec = min(Int(floor(effectiveProcessEnd)), balance / perSecCredits)
+        return maxSec >= 2 ? maxSec : 0
+    }
+
+    func executeRemoval(overrideMaxSeconds: Double? = nil) {
         guard canExecute, let source, let meta = metadata else { return }
-        if !Self.unlimitedBetaMode, !demoMode, let quote, !quote.sufficientCredits {
+        if overrideMaxSeconds == nil, !Self.unlimitedBetaMode, !demoMode, let quote, !quote.sufficientCredits {
             showPaywall = true
             return
         }
@@ -525,7 +538,8 @@ final class VideoEditorModel: ObservableObject {
 
             let tool = activeTool
             let s: Double = 0
-            let e: Double = min(meta.duration, Self.maxVideoDurationSeconds)
+            let capSec = overrideMaxSeconds ?? Self.maxVideoDurationSeconds
+            let e: Double = min(meta.duration, capSec)
             let target = tool.title
             let tier = resolutionTier
             let limitFPS = cap30FPS
