@@ -573,21 +573,33 @@ export async function handleRequest(
       requireAdmin(request, env);
       if (request.method === 'GET' && path === '/admin/api/stats') {
         const day = todayUtc();
-        const [uTotal, uApple, jCompleted, jFailed, jToday, iapSum, recentJobs, recentUsers, limit] = await Promise.all([
+        const [uTotal, uApple, uEmail, jCompleted, jFailed, jToday, iapSum, recentJobs, recentUsers, limit] = await Promise.all([
           env.DB.prepare('SELECT COUNT(*) AS c FROM users').first<{ c: number }>(),
           env.DB.prepare('SELECT COUNT(*) AS c FROM users WHERE apple_sub IS NOT NULL').first<{ c: number }>(),
+          env.DB.prepare('SELECT COUNT(*) AS c FROM users WHERE password_hash IS NOT NULL').first<{ c: number }>(),
           env.DB.prepare("SELECT COUNT(*) AS c, COALESCE(SUM(end_sec - start_sec), 0) AS sec FROM jobs WHERE status = 'completed'").first<{ c: number; sec: number }>(),
           env.DB.prepare("SELECT COUNT(*) AS c FROM jobs WHERE status = 'failed'").first<{ c: number }>(),
           env.DB.prepare('SELECT COALESCE(jobs_count, 0) AS c FROM daily_usage WHERE day = ?').bind(day).first<{ c: number }>(),
           env.DB.prepare("SELECT COALESCE(SUM(amount_usd), 0) AS s FROM iap_transactions WHERE status = 'granted'").first<{ s: number }>(),
-          env.DB.prepare('SELECT id, user_id, tool_id, status, start_sec, end_sec, credits_charged, error_message, created_at FROM jobs ORDER BY created_at DESC LIMIT 20').all(),
-          env.DB.prepare('SELECT user_id, apple_sub, credits_balance, is_pro, created_at FROM users ORDER BY created_at DESC LIMIT 20').all(),
+          env.DB.prepare(
+            `SELECT j.id, j.user_id, j.tool_id, j.status, j.start_sec, j.end_sec, j.credits_charged, j.error_message, j.created_at,
+                    u.email, u.apple_sub, u.device_id
+             FROM jobs j LEFT JOIN users u ON j.user_id = u.user_id
+             ORDER BY j.created_at DESC LIMIT 20`,
+          ).all(),
+          env.DB.prepare(
+            `SELECT user_id, device_id, apple_sub, email, (password_hash IS NOT NULL) AS email_linked, credits_balance, created_at
+             FROM users ORDER BY created_at DESC LIMIT 20`,
+          ).all(),
           getDailyJobLimit(env.DB, env),
         ]);
         const estVolcRmb = ((jCompleted?.sec || 0) / 60.0) * 1.0;
+        const registeredUsers = (uApple?.c ?? 0) + (uEmail?.c ?? 0);
         return jsonResponse({
           total_users: uTotal?.c ?? 0,
           apple_users: uApple?.c ?? 0,
+          email_users: uEmail?.c ?? 0,
+          guest_users: Math.max(0, (uTotal?.c ?? 0) - registeredUsers),
           today_jobs: jToday?.c ?? 0,
           daily_job_limit: limit,
           completed_jobs: jCompleted?.c ?? 0,

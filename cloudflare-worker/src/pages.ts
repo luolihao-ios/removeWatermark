@@ -101,7 +101,7 @@ export const ADMIN_HTML = `<!doctype html>
       </div>
       <div class="card">
         <h3>最近 20 个用户</h3>
-        <table id="usersTable"><thead><tr><th>user_id</th><th>登录方式</th><th>余额</th><th>Pro</th><th>创建时间</th></tr></thead><tbody></tbody></table>
+        <table id="usersTable"><thead><tr><th>账号 / 设备标识</th><th>身份类型</th><th>剩余积分</th><th>创建时间</th><th>快捷操作</th></tr></thead><tbody></tbody></table>
       </div>
     </div>
   </div>
@@ -114,6 +114,22 @@ export const ADMIN_HTML = `<!doctype html>
       localStorage.setItem('jz_admin_tok', t);
       return { 'Authorization': 'Bearer ' + t, 'Content-Type': 'application/json' };
     }
+    function fmtAccount(u) {
+      if (u.email) return u.email;
+      if (u.apple_sub) return 'Apple (' + String(u.apple_sub).slice(0, 10) + '…)';
+      if (u.device_id) return '游客设备 (' + String(u.device_id).slice(0, 14) + '…)';
+      return u.user_id || '-';
+    }
+    function fmtType(u) {
+      if (u.apple_sub && u.email_linked) return 'Apple + 邮箱';
+      if (u.apple_sub) return 'Apple ID';
+      if (u.email_linked) return '邮箱密码';
+      return 'iPhone 游客';
+    }
+    function pickUser(uid) {
+      document.getElementById('grantUser').value = uid;
+      document.getElementById('grantUser').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
     async function loadStats() {
       const r = await fetch('/admin/api/stats', { headers: authHeaders() });
       if (!r.ok) { alert('鉴权失败：' + r.status); return; }
@@ -122,7 +138,8 @@ export const ADMIN_HTML = `<!doctype html>
       document.getElementById('dailyCap').value = d.daily_job_limit;
       const cards = [
         ['总用户数', d.total_users],
-        ['Apple 绑定用户', d.apple_users],
+        ['Apple / 邮箱注册', (d.apple_users || 0) + ' / ' + (d.email_users || 0)],
+        ['纯游客设备', d.guest_users || 0],
         ['今日任务 / 上限', d.today_jobs + ' / ' + d.daily_job_limit],
         ['累计完成 / 失败', d.completed_jobs + ' / ' + d.failed_jobs],
         ['估算火山成本 (¥)', '¥' + d.estimated_volc_rmb.toFixed(2)],
@@ -130,10 +147,10 @@ export const ADMIN_HTML = `<!doctype html>
       ];
       document.getElementById('metrics').innerHTML = cards.map(([k,v]) => '<div class="card"><div class="label">'+k+'</div><div class="metric">'+v+'</div></div>').join('');
       document.querySelector('#jobsTable tbody').innerHTML = d.recent_jobs.map(j =>
-        '<tr><td>'+j.created_at.slice(5,16)+'</td><td>'+j.tool_id+'</td><td>'+j.status+'</td><td>'+(j.end_sec-j.start_sec).toFixed(1)+'s / '+j.credits_charged+'点</td><td>'+j.user_id+'</td><td>'+(j.error_message||'')+'</td></tr>'
+        '<tr><td>'+j.created_at.slice(5,16)+'</td><td>'+j.tool_id+'</td><td>'+j.status+'</td><td>'+(j.end_sec-j.start_sec).toFixed(1)+'s / '+j.credits_charged+'点</td><td>'+fmtAccount(j)+'</td><td>'+(j.error_message||'')+'</td></tr>'
       ).join('');
       document.querySelector('#usersTable tbody').innerHTML = d.recent_users.map(u =>
-        '<tr><td>'+u.user_id+'</td><td>'+(u.apple_sub ? 'Apple ID' : '匿名设备')+'</td><td>'+u.credits_balance+'</td><td>'+(u.is_pro ? '是' : '否')+'</td><td>'+u.created_at.slice(5,16)+'</td></tr>'
+        '<tr><td>'+fmtAccount(u)+'</td><td>'+fmtType(u)+'</td><td>'+u.credits_balance+'</td><td>'+u.created_at.slice(5,16)+'</td><td><button onclick="pickUser(\''+u.user_id+'\')" style="padding:4px 10px;font-size:12px;">选中调分</button></td></tr>'
       ).join('');
     }
     async function grantCredits() {
