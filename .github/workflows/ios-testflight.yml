@@ -12,10 +12,9 @@ concurrency:
 
 jobs:
   build:
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 60
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
       TEAM_ID: 5J4K4PZHCV
       BUNDLE_ID: com.luolihao.watermarklab
       BUILD_NUMBER: ${{ github.run_number }}
@@ -27,12 +26,17 @@ jobs:
       - name: 检查环境与 Python / 后端回归测试
         run: |
           set -euo pipefail
+          NEWEST_XCODE=$(ls -d /Applications/Xcode_*.app /Applications/Xcode.app 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "${NEWEST_XCODE}" ] && [ -d "${NEWEST_XCODE}/Contents/Developer" ]; then
+            echo "DEVELOPER_DIR=${NEWEST_XCODE}/Contents/Developer" >> "$GITHUB_ENV"
+            export DEVELOPER_DIR="${NEWEST_XCODE}/Contents/Developer"
+          fi
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
           python3 -m pip install -r requirements-release.txt -r backend/requirements.txt
           python3 -m unittest discover -s tests -v
           python3 -m unittest discover -s backend/tests -v
-          echo "准备构建 0.3.0 (${BUILD_NUMBER})，Bundle ID: ${BUNDLE_ID}（此工作流不连接 App Store Connect）。"
+          echo "准备构建 0.4.2 (${BUILD_NUMBER})，Bundle ID: ${BUNDLE_ID}（此工作流不连接 App Store Connect）。"
       - name: 安装并校验签名材料
         env:
           CERTIFICATE_BASE64: ${{ secrets.IOS_SIGNING_CERTIFICATE_BASE64 }}
