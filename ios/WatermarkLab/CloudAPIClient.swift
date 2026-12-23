@@ -112,6 +112,39 @@ actor CloudAPIClient {
         return auth
     }
 
+    func registerEmail(email: String, password: String) async throws -> AuthResponse {
+        struct Payload: Encodable {
+            let email: String
+            let password: String
+            let device_id: String
+            let app_account_token: String
+        }
+        let body = Payload(
+            email: email,
+            password: password,
+            device_id: deviceID,
+            app_account_token: appAccountToken.uuidString
+        )
+        let auth: AuthResponse = try await requestJSON("/v1/auth/email/register", method: "POST", body: body, authorized: false)
+        accessToken = auth.accessToken
+        return auth
+    }
+
+    func loginEmail(email: String, password: String) async throws -> AuthResponse {
+        struct Payload: Encodable {
+            let email: String
+            let password: String
+        }
+        let body = Payload(email: email, password: password)
+        let auth: AuthResponse = try await requestJSON("/v1/auth/email/login", method: "POST", body: body, authorized: false)
+        accessToken = auth.accessToken
+        return auth
+    }
+
+    func clearAccessToken() {
+        accessToken = nil
+    }
+
     func deleteAccount() async throws {
         struct DeleteResp: Decodable { let deleted: Bool }
         let _: DeleteResp = try await requestJSON("/v1/me", method: "DELETE", body: Optional<String>.none, authorized: true)

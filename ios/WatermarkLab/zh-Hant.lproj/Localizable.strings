@@ -168,3 +168,33 @@
 "toast.restored" = "已同步購買記錄";
 "toast.account_deleted" = "雲端帳號已永久註銷";
 "toast.credits_added" = "儲值成功，積分已入帳！";
+"toast.account_created" = "註冊成功，積分已綁定同步！";
+"toast.signed_in" = "登入成功";
+"toast.signed_out" = "已登出";
+
+/* Account Auth & Appearance */
+"auth.nav.title" = "帳號登入";
+"auth.header.title" = "跨裝置同步你的積分資產";
+"auth.header.sub" = "支援 Apple ID 或電子郵件登入，換機與未來網頁版無縫共享餘額。";
+"auth.privacy.title" = "隱私保護 · 訪客積分無縫繼承";
+"auth.privacy.sub" = "首次註冊帳號將直接把目前裝置的剩餘積分升級綁定至該帳號。";
+"auth.or_email" = "或使用電子郵件密碼";
+"auth.tab.register" = "註冊新帳號";
+"auth.tab.signin" = "已有帳號登入";
+"auth.email.label" = "電子郵件";
+"auth.password.label" = "密碼";
+"auth.password.placeholder" = "至少 6 位字元";
+"auth.guest_switch_note" = "切換已有帳號後，將載入該帳號對應的雲端積分餘額。";
+"auth.btn.register" = "註冊並綁定積分";
+"auth.btn.signin" = "登入帳號";
+"auth.err.invalid_email" = "請輸入有效的電子郵件地址。";
+"auth.err.short_pwd" = "密碼長度至少需要 6 位。";
+"settings.guest.title" = "目前為訪客模式";
+"settings.signin_cta" = "登入／註冊帳號（保護積分）";
+"settings.account.synced" = "已同步";
+"settings.sign_out" = "登出帳號";
+"settings.sign_out_confirm" = "確認登出目前帳號並返回訪客模式？";
+"settings.appearance.section" = "外觀主題";
+"settings.appearance.system" = "跟隨系統";
+"settings.appearance.light" = "淺色";
+"settings.appearance.dark" = "深色";

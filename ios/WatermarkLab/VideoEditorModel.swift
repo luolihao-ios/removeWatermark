@@ -57,6 +57,8 @@ final class VideoEditorModel: ObservableObject {
     }
     @Published var isCheckingHealth = false
     @Published var showPaywall = false
+    @Published var showAccountSheet = false
+    @Published var isAuthenticating = false
 
     // 执行状态与断点续传
     @Published var isImporting = false
@@ -175,7 +177,7 @@ final class VideoEditorModel: ObservableObject {
         }
     }
 
-    func handleAppleSignInCompletion(_ result: Result<ASAuthorization, Error>) {
+    func handleAppleSignInCompletion(_ result: Result<ASAuthorization, Error>, onSuccess: (() -> Void)? = nil) {
         switch result {
         case .success(let auth):
             guard let cred = auth.credential as? ASAuthorizationAppleIDCredential,
@@ -188,22 +190,62 @@ final class VideoEditorModel: ObservableObject {
                 .compactMap { $0 }
                 .joined()
             let displayName = fullName.isEmpty ? nil : fullName
+            isAuthenticating = true
             Task {
+                defer { isAuthenticating = false }
                 do {
                     let resp = try await apiClient.signInWithApple(identityToken: idToken, displayName: displayName)
                     wallet = resp.wallet
                     if !resp.products.isEmpty { catalog = resp.products }
                     recomputeQuote()
-                    showToast("已绑定 Apple ID，积分支持跨端同步")
+                    showToast(L10n.tr("toast.apple_linked"))
+                    onSuccess?()
                 } catch {
-                    errorMessage = "Apple 登录失败：\(error.localizedDescription)"
+                    errorMessage = error.localizedDescription
                 }
             }
         case .failure(let error):
             let nsErr = error as NSError
             if nsErr.code == ASAuthorizationError.canceled.rawValue { return }
-            errorMessage = "Apple 登录暂不可用（请先在 Apple 开发者后台为本 App ID 启用 Sign in with Apple 能力并更新描述文件）：\(error.localizedDescription)"
+            errorMessage = "Apple Sign-In unavailable yet (enable Sign in with Apple in Apple Developer Portal): \(error.localizedDescription)"
         }
+    }
+
+    func registerWithEmail(email: String, password: String) async -> String? {
+        isAuthenticating = true
+        defer { isAuthenticating = false }
+        do {
+            let resp = try await apiClient.registerEmail(email: email, password: password)
+            wallet = resp.wallet
+            if !resp.products.isEmpty { catalog = resp.products }
+            recomputeQuote()
+            showToast(L10n.tr("toast.account_created"))
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    func loginWithEmail(email: String, password: String) async -> String? {
+        isAuthenticating = true
+        defer { isAuthenticating = false }
+        do {
+            let resp = try await apiClient.loginEmail(email: email, password: password)
+            wallet = resp.wallet
+            if !resp.products.isEmpty { catalog = resp.products }
+            recomputeQuote()
+            showToast(L10n.tr("toast.signed_in"))
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    func signOutToGuest() async {
+        await apiClient.clearAccessToken()
+        wallet = nil
+        await refreshAuthIfOnline()
+        showToast(L10n.tr("toast.signed_out"))
     }
 
     func deleteCloudAccount() async {

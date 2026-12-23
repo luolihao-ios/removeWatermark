@@ -1,4 +1,4 @@
-import { signJwt, verifyJwt } from './auth.js';
+import { hashPassword, signJwt, verifyJwt, verifyPassword } from './auth.js';
 import { verifyAppleIdentityToken, verifyAppleStoreKitJws } from './apple_verify.js';
 import { calculateQuote, PRODUCT_CATALOG, TRIAL_CREDITS } from './billing.js';
 import { ADMIN_HTML, PRIVACY_HTML, TERMS_HTML } from './pages.js';
@@ -36,6 +36,7 @@ interface UserRow {
   device_id: string;
   apple_sub: string | null;
   email: string | null;
+  password_hash?: string | null;
   display_name: string | null;
   app_account_token: string | null;
   credits_balance: number;
@@ -106,6 +107,8 @@ function isUnlimitedBeta(env: Env): boolean {
 }
 
 function toWalletDto(row: UserRow, unlimitedBeta = false) {
+  const hasApple = Boolean(row.apple_sub);
+  const hasEmail = Boolean(row.password_hash);
   return {
     user_id: row.user_id,
     credits_balance: unlimitedBeta ? Math.max(row.credits_balance, 9999) : row.credits_balance,
@@ -113,7 +116,9 @@ function toWalletDto(row: UserRow, unlimitedBeta = false) {
     subscription_tier: unlimitedBeta ? 'beta_unlimited' : (row.subscription_tier ?? null),
     subscription_expires_at: row.subscription_expires_at ?? null,
     trial_granted: Boolean(row.trial_granted),
-    apple_linked: Boolean(row.apple_sub),
+    apple_linked: hasApple,
+    email_linked: hasEmail,
+    is_guest: !hasApple && !hasEmail,
     email: row.email ?? null,
     display_name: row.display_name ?? null,
   };
@@ -545,7 +550,7 @@ export async function handleRequest(
       const dailyLimit = await getDailyJobLimit(env.DB, env);
       return jsonResponse({
         status: 'ok',
-        version: '0.4.0',
+        version: '0.4.2',
         mock_mode: false,
         unlimited_beta_mode: unlimitedBeta,
         trial_credits: TRIAL_CREDITS,
@@ -661,6 +666,111 @@ export async function handleRequest(
         deviceId: body.device_id ? String(body.device_id).trim() : null,
         appAccountToken: body.app_account_token ? String(body.app_account_token).trim() : null,
       });
+      const token = await signJwt(user.user_id, env.JWT_SECRET);
+      return jsonResponse({
+        access_token: token,
+        wallet: toWalletDto(user, unlimitedBeta),
+        products: Object.values(PRODUCT_CATALOG),
+      });
+    }
+
+    // Email + Password Registration (upgrades guest wallet in-place to preserve credits & prevent trial farming)
+    if (request.method === 'POST' && path === '/v1/auth/email/register') {
+      const body = (await request.json()) as {
+        email?: string;
+        password?: string;
+        device_id?: string | null;
+        display_name?: string | null;
+        app_account_token?: string | null;
+      };
+      const email = String(body.email || '').trim().toLowerCase();
+      const password = String(body.password || '');
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return errorResponse('Please enter a valid email address / 请输入有效的邮箱地址', 400);
+      }
+      if (password.length < 6 || password.length > 128) {
+        return errorResponse('Password must be at least 6 characters / 密码至少需要 6 位字符', 400);
+      }
+
+      const existingEmail = await env.DB.prepare('SELECT user_id FROM users WHERE LOWER(email) = ?')
+        .bind(email)
+        .first<{ user_id: string }>();
+      if (existingEmail) {
+        return errorResponse('Email already registered — please sign in / 该邮箱已注册，请直接登录', 409);
+      }
+
+      const pwdHash = await hashPassword(password);
+      const deviceId = body.device_id ? String(body.device_id).trim() : null;
+      const displayName = body.display_name ? String(body.display_name).trim().slice(0, 64) : email.split('@')[0];
+      const byDevice = deviceId
+        ? await env.DB.prepare('SELECT * FROM users WHERE device_id = ?').bind(deviceId).first<UserRow>()
+        : null;
+
+      let user: UserRow;
+      if (byDevice && !byDevice.apple_sub && !byDevice.password_hash) {
+        await env.DB.prepare(
+          `UPDATE users
+           SET email = ?, password_hash = ?, display_name = COALESCE(display_name, ?),
+               app_account_token = COALESCE(app_account_token, ?)
+           WHERE user_id = ?`,
+        )
+          .bind(email, pwdHash, displayName, body.app_account_token ?? null, byDevice.user_id)
+          .run();
+        user = (await getWallet(env.DB, byDevice.user_id))!;
+      } else {
+        const userId = `u_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+        const deviceKey = deviceId && !byDevice ? deviceId : `email-${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+        const grantCredits = byDevice ? 0 : TRIAL_CREDITS;
+        const now = nowIso();
+        const stmts: D1PreparedStatement[] = [
+          env.DB.prepare(
+            `INSERT INTO users (user_id, device_id, email, password_hash, display_name, app_account_token, credits_balance, is_pro, trial_granted, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+          ).bind(userId, deviceKey, email, pwdHash, displayName, body.app_account_token ?? null, grantCredits, grantCredits > 0 ? 1 : 0, now),
+        ];
+        if (grantCredits > 0) {
+          stmts.push(
+            env.DB.prepare('INSERT INTO credit_ledger (user_id, delta, reason, ref_id, created_at) VALUES (?, ?, ?, ?, ?)').bind(
+              userId,
+              grantCredits,
+              'trial_grant',
+              email,
+              now,
+            ),
+          );
+        }
+        await env.DB.batch(stmts);
+        user = (await getWallet(env.DB, userId))!;
+      }
+
+      const token = await signJwt(user.user_id, env.JWT_SECRET);
+      return jsonResponse({
+        access_token: token,
+        wallet: toWalletDto(user, unlimitedBeta),
+        products: Object.values(PRODUCT_CATALOG),
+      });
+    }
+
+    // Email + Password Sign In
+    if (request.method === 'POST' && path === '/v1/auth/email/login') {
+      const body = (await request.json()) as {
+        email?: string;
+        password?: string;
+      };
+      const email = String(body.email || '').trim().toLowerCase();
+      const password = String(body.password || '');
+      if (!email || !password) {
+        return errorResponse('Please enter email and password / 请输入邮箱和密码', 400);
+      }
+
+      const user = await env.DB.prepare('SELECT * FROM users WHERE LOWER(email) = ?').bind(email).first<UserRow>();
+      if (!user || !user.password_hash) {
+        return errorResponse('Invalid email or password / 邮箱或密码不正确', 401);
+      }
+      const ok = await verifyPassword(password, user.password_hash);
+      if (!ok) {
+        return errorResponse('Invalid email or password / 邮箱或密码不正确', 401);
+      }
       const token = await signJwt(user.user_id, env.JWT_SECRET);
       return jsonResponse({
         access_token: token,

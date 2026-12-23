@@ -168,3 +168,33 @@
 "toast.restored" = "Purchases synced";
 "toast.account_deleted" = "Cloud account deleted";
 "toast.credits_added" = "Credits added to your balance!";
+"toast.account_created" = "Account created — credits synced!";
+"toast.signed_in" = "Signed in successfully";
+"toast.signed_out" = "Signed out";
+
+/* Account Auth & Appearance */
+"auth.nav.title" = "Your Account";
+"auth.header.title" = "Sync Your Credits Everywhere";
+"auth.header.sub" = "Sign in with Apple or email so your credits stay safe across devices and the Web Studio.";
+"auth.privacy.title" = "Private & Protected";
+"auth.privacy.sub" = "Your existing guest balance automatically carries over when you create an account.";
+"auth.or_email" = "or continue with email";
+"auth.tab.register" = "Create Account";
+"auth.tab.signin" = "Sign In";
+"auth.email.label" = "Email";
+"auth.password.label" = "Password";
+"auth.password.placeholder" = "At least 6 characters";
+"auth.guest_switch_note" = "Switching accounts loads that account's own credit balance.";
+"auth.btn.register" = "Create Account";
+"auth.btn.signin" = "Sign In";
+"auth.err.invalid_email" = "Please enter a valid email address.";
+"auth.err.short_pwd" = "Password must be at least 6 characters.";
+"settings.guest.title" = "Guest Mode";
+"settings.signin_cta" = "Sign In or Create Account";
+"settings.account.synced" = "Synced";
+"settings.sign_out" = "Sign Out";
+"settings.sign_out_confirm" = "Sign out of this account and return to Guest Mode?";
+"settings.appearance.section" = "Appearance";
+"settings.appearance.system" = "System";
+"settings.appearance.light" = "Light";
+"settings.appearance.dark" = "Dark";

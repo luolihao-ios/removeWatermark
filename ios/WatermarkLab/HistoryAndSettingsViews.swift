@@ -5,37 +5,69 @@ import AuthenticationServices
 struct SettingsSheet: View {
     @ObservedObject var model: VideoEditorModel
     @State private var confirmDeleteAccount = false
+    @State private var confirmSignOut = false
+    @State private var showAccountAuth = false
+    @AppStorage("watermarklab.appearance") private var appearanceRaw: String = AppAppearanceMode.system.rawValue
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             Form {
                 Section(L10n.tr("settings.account.section")) {
-                    if model.wallet?.appleLinked == true {
-                        HStack {
-                            Label(L10n.tr("settings.account.linked"), systemImage: "checkmark.seal.fill")
+                    if model.wallet?.isSignedInAccount == true {
+                        HStack(spacing: 12) {
+                            Image(systemName: model.wallet?.appleLinked == true ? "apple.logo" : "envelope.circle.fill")
+                                .font(.title2)
                                 .foregroundStyle(.teal)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(model.wallet?.email ?? L10n.tr("settings.account.linked"))
+                                    .font(.subheadline.weight(.semibold))
+                                    .lineLimit(1)
+                                Text(L10n.fmt("common.credits_unit", model.wallet?.creditsBalance ?? 0))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                             Spacer()
-                            Text(model.wallet?.email ?? model.wallet?.userId ?? "")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
+                            Label(L10n.tr("settings.account.synced"), systemImage: "checkmark.seal.fill")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.teal)
+                        }
+                        .padding(.vertical, 2)
+
+                        Button(L10n.tr("settings.sign_out")) {
+                            confirmSignOut = true
                         }
                     } else {
-                        SignInWithAppleButton(.signIn) { request in
-                            request.requestedScopes = [.fullName, .email]
-                        } onCompletion: { result in
-                            model.handleAppleSignInCompletion(result)
+                        HStack {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(L10n.tr("settings.guest.title"))
+                                    .font(.subheadline.weight(.semibold))
+                                Text(L10n.tr("settings.account.hint"))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
-                        .frame(height: 44)
-                        Text(L10n.tr("settings.account.hint"))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+
+                        Button {
+                            showAccountAuth = true
+                        } label: {
+                            Label(L10n.tr("settings.signin_cta"), systemImage: "person.badge.key.fill")
+                                .font(.subheadline.weight(.semibold))
+                        }
                     }
 
                     Button(L10n.tr("paywall.restore")) {
                         Task { await model.restorePurchases() }
                     }
+                }
+
+                Section(L10n.tr("settings.appearance.section")) {
+                    Picker(L10n.tr("settings.appearance.section"), selection: $appearanceRaw) {
+                        ForEach(AppAppearanceMode.allCases) { mode in
+                            Text(mode.title).tag(mode.rawValue)
+                        }
+                    }
+                    .pickerStyle(.segmented)
                 }
 
                 Section("云端服务与演示模式") {
@@ -98,6 +130,17 @@ struct SettingsSheet: View {
                         confirmDeleteAccount = true
                     }
                 }
+
+                Section {
+                    HStack {
+                        Spacer()
+                        Text("CleanFrame · v0.4.2")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                    }
+                }
+                .listRowBackground(Color.clear)
             }
             .navigationTitle(L10n.tr("settings.title"))
             .inlineNavigationTitleIfSupported()
@@ -105,6 +148,19 @@ struct SettingsSheet: View {
                 ToolbarItem(placement: .platformTrailing) {
                     Button(L10n.tr("common.done")) { dismiss() }
                 }
+            }
+            .sheet(isPresented: $showAccountAuth) {
+                AccountAuthSheet(model: model)
+            }
+            .confirmationDialog(
+                L10n.tr("settings.sign_out_confirm"),
+                isPresented: $confirmSignOut,
+                titleVisibility: .visible
+            ) {
+                Button(L10n.tr("settings.sign_out"), role: .destructive) {
+                    Task { await model.signOutToGuest() }
+                }
+                Button(L10n.tr("common.cancel"), role: .cancel) {}
             }
             .confirmationDialog(
                 L10n.tr("settings.delete_confirm"),

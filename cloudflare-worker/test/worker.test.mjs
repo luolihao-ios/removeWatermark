@@ -46,6 +46,14 @@ class MockD1 {
           for (const u of db.users.values()) if (u.apple_sub === a[0]) return { ...u };
           return null;
         }
+        if (s.startsWith('SELECT user_id FROM users WHERE LOWER(email) = ?')) {
+          for (const u of db.users.values()) if (u.email && u.email.toLowerCase() === a[0]) return { user_id: u.user_id };
+          return null;
+        }
+        if (s.startsWith('SELECT * FROM users WHERE LOWER(email) = ?')) {
+          for (const u of db.users.values()) if (u.email && u.email.toLowerCase() === a[0]) return { ...u };
+          return null;
+        }
         if (s.startsWith('SELECT * FROM jobs WHERE id = ? AND user_id = ?')) {
           const j = db.jobs.get(a[0]);
           return j && j.user_id === a[1] ? { ...j } : null;
@@ -68,12 +76,42 @@ class MockD1 {
       async run() {
         const s = sql.replace(/\s+/g, ' ').trim();
         const a = this._args;
+        if (s.startsWith('UPDATE users SET email = ?, password_hash = ?')) {
+          const u = db.users.get(a[4]);
+          if (u) {
+            u.email = a[0];
+            u.password_hash = a[1];
+            u.display_name = u.display_name || a[2];
+            u.app_account_token = u.app_account_token || a[3];
+            return { meta: { changes: 1 } };
+          }
+          return { meta: { changes: 0 } };
+        }
         if (s.startsWith('INSERT INTO users')) {
+          if (s.includes('password_hash')) {
+            db.users.set(a[0], {
+              user_id: a[0],
+              device_id: a[1],
+              apple_sub: null,
+              email: a[2],
+              password_hash: a[3],
+              display_name: a[4],
+              app_account_token: a[5],
+              credits_balance: a[6],
+              is_pro: 0,
+              subscription_tier: null,
+              subscription_expires_at: null,
+              trial_granted: a[7],
+              created_at: a[8],
+            });
+            return { meta: { changes: 1 } };
+          }
           db.users.set(a[0], {
             user_id: a[0],
             device_id: a[1],
             apple_sub: null,
             email: null,
+            password_hash: null,
             display_name: null,
             app_account_token: a[2],
             credits_balance: a[3],
@@ -375,4 +413,68 @@ test('UNLIMITED_BETA_MODE removes credit and 15s video duration caps', async () 
   ).json();
   assert.equal(longJob.status, 'inpainting');
   assert.equal(longJob.credits_charged, 0);
+});
+
+test('Email + password register upgrades guest wallet in-place & verifies login', async () => {
+  const db = new MockD1();
+  const env = {
+    DB: db,
+    VOLCENGINE_API_KEY: 'fake-volc-key',
+    JWT_SECRET: 'unit-test-secret-0123456789',
+  };
+
+  // 1. Guest starts with 20 trial credits
+  const guest = await (
+    await handleRequest(
+      new Request('https://api.example/v1/auth/anonymous', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ device_id: 'dev-email-test-1' }),
+      }),
+      env,
+    )
+  ).json();
+  assert.equal(guest.wallet.is_guest, true);
+  assert.equal(guest.wallet.credits_balance, 20);
+
+  // 2. Register with email on same device -> upgrades in-place, keeps 20 credits (no duplicate trial)
+  const reg = await (
+    await handleRequest(
+      new Request('https://api.example/v1/auth/email/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'Tester@Example.com', password: 'password123', device_id: 'dev-email-test-1' }),
+      }),
+      env,
+    )
+  ).json();
+  assert.equal(reg.wallet.user_id, guest.wallet.user_id);
+  assert.equal(reg.wallet.credits_balance, 20);
+  assert.equal(reg.wallet.email_linked, true);
+  assert.equal(reg.wallet.is_guest, false);
+
+  // 3. Login with wrong password fails (401)
+  const badLogin = await handleRequest(
+    new Request('https://api.example/v1/auth/email/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'tester@example.com', password: 'wrongpassword' }),
+    }),
+    env,
+  );
+  assert.equal(badLogin.status, 401);
+
+  // 4. Login with correct password succeeds
+  const okLogin = await (
+    await handleRequest(
+      new Request('https://api.example/v1/auth/email/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'tester@example.com', password: 'password123' }),
+      }),
+      env,
+    )
+  ).json();
+  assert.equal(okLogin.wallet.user_id, guest.wallet.user_id);
+  assert.equal(okLogin.wallet.email, 'tester@example.com');
 });

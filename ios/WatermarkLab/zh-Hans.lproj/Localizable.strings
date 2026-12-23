@@ -168,3 +168,33 @@
 "toast.restored" = "已同步购买记录";
 "toast.account_deleted" = "云端账号已永久注销";
 "toast.credits_added" = "充值成功，积分已到账！";
+"toast.account_created" = "注册成功，积分已绑定同步！";
+"toast.signed_in" = "登录成功";
+"toast.signed_out" = "已退出登录";
+
+/* Account Auth & Appearance */
+"auth.nav.title" = "账号登录";
+"auth.header.title" = "跨端同步你的积分资产";
+"auth.header.sub" = "支持 Apple ID 或邮箱登录，换机与未来网页版无缝共享余额。";
+"auth.privacy.title" = "隐私保护 · 游客积分无缝继承";
+"auth.privacy.sub" = "首次注册账号将直接把当前设备的剩余积分升级绑定到该账号。";
+"auth.or_email" = "或使用邮箱密码";
+"auth.tab.register" = "注册新账号";
+"auth.tab.signin" = "已有账号登录";
+"auth.email.label" = "邮箱";
+"auth.password.label" = "密码";
+"auth.password.placeholder" = "至少 6 位字符";
+"auth.guest_switch_note" = "切换已有账号后，将加载该账号对应的云端积分余额。";
+"auth.btn.register" = "注册并绑定积分";
+"auth.btn.signin" = "登录账号";
+"auth.err.invalid_email" = "请输入有效的邮箱地址。";
+"auth.err.short_pwd" = "密码长度至少需要 6 位。";
+"settings.guest.title" = "当前为游客模式";
+"settings.signin_cta" = "登录 / 注册账号（保护积分）";
+"settings.account.synced" = "已同步";
+"settings.sign_out" = "退出登录";
+"settings.sign_out_confirm" = "确认退出当前账号并返回游客模式？";
+"settings.appearance.section" = "外观主题";
+"settings.appearance.system" = "跟随系统";
+"settings.appearance.light" = "浅色";
+"settings.appearance.dark" = "深色";

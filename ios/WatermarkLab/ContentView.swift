@@ -8,7 +8,12 @@ struct ContentView: View {
     @State private var navPath: [AIToolID] = []
     @State private var showingSettings = false
     @State private var showingHistory = false
+    @AppStorage("watermarklab.appearance") private var appearanceRaw: String = AppAppearanceMode.system.rawValue
     @Environment(\.scenePhase) private var scenePhase
+
+    private var preferredScheme: ColorScheme? {
+        (AppAppearanceMode(rawValue: appearanceRaw) ?? .system).colorScheme
+    }
 
     private let gridColumns = [
         GridItem(.flexible(), spacing: 14),
@@ -94,6 +99,10 @@ struct ContentView: View {
         .sheet(isPresented: $model.showPaywall) {
             PaywallView(model: model)
         }
+        .sheet(isPresented: $model.showAccountSheet) {
+            AccountAuthSheet(model: model)
+        }
+        .preferredColorScheme(preferredScheme)
     }
 
     // MARK: - 首页：AI 功能菜单网格

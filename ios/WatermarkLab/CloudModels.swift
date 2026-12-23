@@ -279,6 +279,28 @@ enum CloudPipelineStage: String, Sendable {
 
 // MARK: - 后端 API 协议模型
 
+enum AppAppearanceMode: String, CaseIterable, Identifiable, Sendable {
+    case system = "system"
+    case light = "light"
+    case dark = "dark"
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .system: return L10n.tr("settings.appearance.system")
+        case .light: return L10n.tr("settings.appearance.light")
+        case .dark: return L10n.tr("settings.appearance.dark")
+        }
+    }
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+}
+
 struct UserWallet: Codable, Sendable, Equatable {
     let userId: String
     let creditsBalance: Int
@@ -287,8 +309,14 @@ struct UserWallet: Codable, Sendable, Equatable {
     let subscriptionExpiresAt: String?
     let trialGranted: Bool
     let appleLinked: Bool?
+    let emailLinked: Bool?
+    let isGuest: Bool?
     let email: String?
     let displayName: String?
+
+    var isSignedInAccount: Bool {
+        (appleLinked == true) || (emailLinked == true)
+    }
 
     enum CodingKeys: String, CodingKey {
         case userId = "user_id"
@@ -298,6 +326,8 @@ struct UserWallet: Codable, Sendable, Equatable {
         case subscriptionExpiresAt = "subscription_expires_at"
         case trialGranted = "trial_granted"
         case appleLinked = "apple_linked"
+        case emailLinked = "email_linked"
+        case isGuest = "is_guest"
         case email
         case displayName = "display_name"
     }
